@@ -71,6 +71,7 @@ public class AdbUsbHost {
     private boolean authSignatureSent = false;
     private boolean authPublicKeySent = false;
     private int authSigMode = 0;
+    private int generation = 0;
     private final StringBuilder diag = new StringBuilder();
     private final Handler handler = new Handler(Looper.getMainLooper());
     private UsbDevice pendingDevice;
@@ -174,6 +175,7 @@ public class AdbUsbHost {
 
     private synchronized String openDevice(UsbDevice dev) {
         closeTransport();
+        final int gen = ++generation;
         try {
             UsbInterface use = null;
             UsbEndpoint in = null, out = null;
@@ -199,7 +201,7 @@ public class AdbUsbHost {
             log("USB opened " + dev.getDeviceName());
             final UsbDeviceConnection readConn = conn;
             final UsbEndpoint readEp = epIn;
-            reader = new Thread(() -> readLoop(readConn, readEp), "yigan-adb-usb-read");
+            reader = new Thread(() -> readLoop(readConn, readEp, gen), "yigan-adb-usb-read");
             reader.setDaemon(true); reader.start();
             send(A_CNXN, 0x01000000, 4096, "host::features=shell_v2,cmd,stat_v2".getBytes("UTF-8"));
             notifyJs();
@@ -207,11 +209,11 @@ public class AdbUsbHost {
         } catch (Exception e) { fail("ADB 启动失败：" + e.getMessage()); return status(); }
     }
 
-    private void readLoop(UsbDeviceConnection readConn, UsbEndpoint readEp) {
+    private void readLoop(UsbDeviceConnection readConn, UsbEndpoint readEp, int gen) {
         byte[] h = new byte[24];
         try {
             while (running) {
-                if (!readExact(readConn, readEp, h, 24)) break;
+                if (gen != generation || !readExact(readConn, readEp, h, 24)) break;
                 ByteBuffer b = ByteBuffer.wrap(h).order(ByteOrder.LITTLE_ENDIAN);
                 int cmd = b.getInt(), a0 = b.getInt(), a1 = b.getInt(), len = b.getInt();
                 b.getInt();
@@ -243,7 +245,7 @@ public class AdbUsbHost {
             }
         } catch (Exception ignored) {
         } finally {
-            if (running) fail("ADB 连接断开");
+            if (running && gen == generation) fail("ADB 连接断开");
         }
     }
 
