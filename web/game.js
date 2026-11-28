@@ -4351,6 +4351,203 @@ function finalizeReplay(winner = null) {
   updateReplayUI();
 }
 
+let FILE_SEQ = 0;
+const FILE_PENDING = new Map();
+
+window.__nativeFileResult = function (payload) {
+  try {
+    const data = typeof payload === 'string' ? JSON.parse(payload) : payload;
+    const p = FILE_PENDING.get(data.id);
+    if (!p) return;
+    FILE_PENDING.delete(data.id);
+    clearTimeout(p.timer);
+    p.resolve({
+      ok: !!data.ok,
+      name: data.name || '',
+      text: data.b64 ? b64ToUtf8(data.b64) : '',
+      error: data.error || '',
+    });
+  } catch (e) { /* ignore */ }
+};
+
+function pickSaveFile(name, content, mime) {
+  if (window.Android && typeof window.Android.pickSaveFile === 'function') {
+    return new Promise((resolve) => {
+      const id = 'f' + (++FILE_SEQ) + '_' + Date.now().toString(36);
+      const timer = setTimeout(() => { FILE_PENDING.delete(id); resolve({ ok: false, error: '文件选择超时' }); }, 120000);
+      FILE_PENDING.set(id, { resolve, timer });
+      try { window.Android.pickSaveFile(id, name, mime || 'application/octet-stream', content); }
+      catch (e) { clearTimeout(timer); FILE_PENDING.delete(id); resolve({ ok: false, error: String(e) }); }
+    });
+  }
+  try {
+    const blob = new Blob([content], { type: mime || 'application/octet-stream' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+    return Promise.resolve({ ok: true, name });
+  } catch (e) { return Promise.resolve({ ok: false, error: String(e) }); }
+}
+
+function pickOpenFile(mime) {
+  if (window.Android && typeof window.Android.pickOpenFile === 'function') {
+    return new Promise((resolve) => {
+      const id = 'f' + (++FILE_SEQ) + '_' + Date.now().toString(36);
+      const timer = setTimeout(() => { FILE_PENDING.delete(id); resolve({ ok: false, error: '文件选择超时' }); }, 120000);
+      FILE_PENDING.set(id, { resolve, timer });
+      try { window.Android.pickOpenFile(id, mime || '*/*'); }
+      catch (e) { clearTimeout(timer); FILE_PENDING.delete(id); resolve({ ok: false, error: String(e) }); }
+    });
+  }
+  return new Promise((resolve) => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = mime && mime !== '*/*' ? mime : '.json,.yigan,application/json,application/octet-stream';
+    input.onchange = () => {
+      const f = input.files && input.files[0];
+      if (!f) { resolve({ ok: false, error: 'canceled' }); return; }
+      const reader = new FileReader();
+      reader.onload = () => resolve({ ok: true, name: f.name, text: String(reader.result || '') });
+      reader.onerror = () => resolve({ ok: false, error: '读取失败' });
+      reader.readAsText(f);
+    };
+    input.click();
+  });
+}
+
+function bytesToB64(buf) {
+  const bytes = new Uint8Array(buf);
+  let s = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  }
+  return btoa(s);
+}
+
+function b64ToBytes(str) {
+  const bin = atob(String(str || ''));
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+function b64ToUtf8(str) {
+  return new TextDecoder().decode(b64ToBytes(str));
+}
+
+async function deriveArchiveKey(password, salt) {
+  if (!window.crypto || !crypto.subtle) throw new Error('当前环境不支持加密');
+  const enc = new TextEncoder();
+  const base = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey(
+    { name: 'PBKDF2', salt, iterations: 100000, hash: 'SHA-256' },
+    base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt'],
+  );
+}
+
+async function encryptReplayText(text, password) {
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const key = await deriveArchiveKey(password, salt);
+  const cipher = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(text));
+  return JSON.stringify({
+    format: 'yigan-replay-encrypted',
+    version: 1,
+    kdf: { name: 'PBKDF2', hash: 'SHA-256', iterations: 100000, salt: bytesToB64(salt) },
+    cipher: { name: 'AES-GCM', iv: bytesToB64(iv) },
+    payload: bytesToB64(cipher),
+  }, null, 2);
+}
+
+async function decryptReplayText(text, password) {
+  const env = JSON.parse(text);
+  if (!env || env.format !== 'yigan-replay-encrypted') throw new Error('不是加密回放存档');
+  const salt = b64ToBytes(env.kdf && env.kdf.salt);
+  const iv = b64ToBytes(env.cipher && env.cipher.iv);
+  const key = await deriveArchiveKey(password, salt);
+  const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, b64ToBytes(env.payload));
+  return new TextDecoder().decode(plain);
+}
+
+let PASSWORD_RESOLVE = null;
+function askPassword(title, desc) {
+  const modal = $('#passwordModal');
+  if (!modal) return Promise.resolve(null);
+  $('#passwordTitle').textContent = title || '存档密码';
+  $('#passwordDesc').textContent = desc || '设置一个密码。忘记密码将无法恢复存档。';
+  $('#passwordInput').value = '';
+  modal.classList.add('show');
+  $('#passwordInput').focus();
+  return new Promise((resolve) => { PASSWORD_RESOLVE = resolve; });
+}
+
+function finishPassword(value) {
+  const modal = $('#passwordModal');
+  if (modal) modal.classList.remove('show');
+  const resolve = PASSWORD_RESOLVE;
+  PASSWORD_RESOLVE = null;
+  if (resolve) resolve(value);
+}
+
+function compactReplay(replay) {
+  const out = JSON.parse(JSON.stringify(replay));
+  out.compact = 'keyframes-v1';
+  const cut = (frames) => {
+    if (!Array.isArray(frames) || frames.length <= 2) return frames;
+    const picked = [frames[0]];
+    let lastT = frames[0].t || 0;
+    for (const f of frames) {
+      if ((f.t || 0) - lastT >= 100) { picked.push(f); lastT = f.t || 0; }
+    }
+    const last = frames[frames.length - 1];
+    if (picked[picked.length - 1] !== last) picked.push(last);
+    return picked;
+  };
+  for (const shot of (out.shots || [])) {
+    shot.frames = cut(shot.frames);
+    for (const sb of (shot.sandbox || [])) if (sb.result) sb.result.frames = cut(sb.result.frames);
+  }
+  return out;
+}
+
+function expandCompactReplay(replay) {
+  if (!replay || replay.compact !== 'keyframes-v1') return replay;
+  const expand = (frames) => {
+    if (!Array.isArray(frames) || frames.length < 2) return frames || [];
+    const out = [];
+    for (let i = 0; i < frames.length - 1; i++) {
+      const a = frames[i], b = frames[i + 1];
+      const t0 = a.t || 0, t1 = b.t || t0 + 16;
+      const mapA = new Map((a.balls || []).map((x) => [x[0], x]));
+      const mapB = new Map((b.balls || []).map((x) => [x[0], x]));
+      const ids = new Set([...mapA.keys(), ...mapB.keys()]);
+      const steps = Math.max(1, Math.round((t1 - t0) / 16));
+      for (let s = 0; s < steps; s++) {
+        const k = s / steps;
+        const balls = [];
+        for (const id of ids) {
+          const x = mapA.get(id), y = mapB.get(id);
+          if (!y) continue;
+          balls.push([id, x ? x[1] + (y[1] - x[1]) * k : y[1], x ? x[2] + (y[2] - x[2]) * k : y[2]]);
+        }
+        out.push({ t: t0 + Math.round((t1 - t0) * k), balls });
+      }
+    }
+    out.push(frames[frames.length - 1]);
+    return out;
+  };
+  for (const shot of (replay.shots || [])) {
+    shot.frames = expand(shot.frames);
+    for (const sb of (shot.sandbox || [])) if (sb.result) sb.result.frames = expand(sb.result.frames);
+  }
+  replay.compact = false;
+  return replay;
+}
+
 const REPLAY_RETENTION_DAYS = 30;
 let REPLAY_ARCHIVE_DIR = '';
 
@@ -5160,7 +5357,7 @@ function buildExportPayload(replay, opts) {
   return out;
 }
 
-function exportReplay() {
+async function exportReplay() {
   if (!REPLAY_STATE) return;
   const replay = REPLAY_STATE.replay;
   const opts = {
@@ -5173,30 +5370,82 @@ function exportReplay() {
   const d = new Date(replay.createdAt);
   const stamp = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}-${String(d.getHours()).padStart(2, '0')}${String(d.getMinutes()).padStart(2, '0')}`;
   const name = `yigan-replay-${stamp}-export.json`;
-  if (window.Android && typeof window.Android.saveReplay === 'function') {
-    try {
-      const res = window.Android.saveReplay(name, json);
-      showToast(res && res.startsWith('ERR') ? res : '已导出：' + (res || name), !!(res && res.startsWith('ERR')));
-    } catch (e) {
-      showToast('导出失败：' + e.message, true);
-    }
+  const res = await pickSaveFile(name, json, 'application/json');
+  if (!res.ok) {
+    if (res.error !== 'canceled') showToast('导出失败：' + (res.error || '未选择位置'), true);
     return;
   }
+  showToast('已导出：' + (res.name || name));
+}
+
+async function saveEncryptedArchive() {
+  if (!REPLAY_STATE) { showToast('没有可保存的回放', true); return; }
+  const password = await askPassword('保存加密存档', '设置一个密码。完整沙箱、模型思考、API 调用都会保留。');
+  if (!password) return;
+  if (String(password).length < 4) { showToast('密码至少 4 位', true); return; }
   try {
-    const blob = new Blob([json], { type: 'application/json' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = name;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 3000);
-    showToast('已导出：' + name);
+    const compact = !!($('#archiveCompact') && $('#archiveCompact').checked);
+    const replay = compact ? compactReplay(REPLAY_STATE.replay) : REPLAY_STATE.replay;
+    const text = JSON.stringify(replay);
+    const encrypted = await encryptReplayText(text, String(password));
+    const d = new Date(replay.createdAt);
+    const stamp = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}-${String(d.getHours()).padStart(2, '0')}${String(d.getMinutes()).padStart(2, '0')}`;
+    const res = await pickSaveFile(`yigan-replay-${stamp}${compact ? '-compact' : ''}.yigan`, encrypted, 'application/octet-stream');
+    if (!res.ok) {
+      if (res.error !== 'canceled') showToast('存档失败：' + (res.error || '未选择位置'), true);
+      return;
+    }
+    showToast('加密存档已保存：' + (res.name || ''));
   } catch (e) {
-    showToast('导出失败：' + e.message, true);
+    showToast('存档加密失败：' + (e && e.message ? e.message : e), true);
   }
 }
 
+async function importReplayArchive() {
+  const file = await pickOpenFile('*/*');
+  if (!file.ok) {
+    if (file.error !== 'canceled') showToast('导入失败：' + (file.error || '无法读取'), true);
+    return;
+  }
+  try {
+    let text = file.text || '';
+    let obj;
+    try { obj = JSON.parse(text); } catch (e) { throw new Error('不是 JSON 存档'); }
+    if (obj && obj.format === 'yigan-replay-encrypted') {
+      const password = await askPassword('解密回放存档', '输入保存时设置的密码。');
+      if (!password) return;
+      text = await decryptReplayText(text, String(password));
+      obj = JSON.parse(text);
+    }
+    if (!obj || obj.format !== 'yigan-replay' || !Array.isArray(obj.shots)) {
+      throw new Error('不是有效的回放存档');
+    }
+    expandCompactReplay(obj);
+    obj.archiveName = '';
+    obj.importedAt = new Date().toISOString();
+    REPLAYS.push(obj);
+    REPLAYS.sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt));
+    if (REPLAYS.length > 30) REPLAYS.splice(0, REPLAYS.length - 30);
+    archiveReplay(obj);
+    updateReplayUI();
+    closeModal('exportModal');
+    if (REPLAY_ACTIVE && REPLAY_STATE) {
+      REPLAY_STATE.list = replayListAll();
+      $('#replaySelect').innerHTML = REPLAY_STATE.list.map((r, i) => {
+        const d = new Date(r.createdAt);
+        const date = `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+        return `<option value="${i}">${esc(date)} · ${esc(modeName(r.mode))} · ${r.shots.length}杆</option>`;
+      }).join('');
+      $('#replaySelect').value = String(REPLAY_STATE.list.length - 1);
+      replayLoad(REPLAY_STATE.list[REPLAY_STATE.list.length - 1]);
+    } else {
+      openReplay();
+    }
+    showToast('存档已导入');
+  } catch (e) {
+    showToast('导入失败：' + (e && e.message ? e.message : e), true);
+  }
+}
 
 function bindReplay() {
   $('#menuReplay').addEventListener('click', openReplay);
@@ -5226,6 +5475,12 @@ function bindReplay() {
   });
   $('#replayExport').addEventListener('click', openExportModal);
   $('#exportGo').addEventListener('click', () => { exportReplay(); closeModal('exportModal'); });
+  $('#archiveSave').addEventListener('click', saveEncryptedArchive);
+  $('#archiveImport').addEventListener('click', importReplayArchive);
+  $('#passwordOk').addEventListener('click', () => finishPassword($('#passwordInput').value));
+  $('#passwordCancel').addEventListener('click', () => finishPassword(null));
+  $('#passwordCancel2').addEventListener('click', () => finishPassword(null));
+  $('#passwordInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') finishPassword($('#passwordInput').value); });
   $('#replayThinkShow').addEventListener('click', () => setReplayThinkMode('show'));
   $('#replayThinkHide').addEventListener('click', () => setReplayThinkMode('hide'));
   $('#replayThinkTranslate').addEventListener('click', () => setReplayThinkMode('translate'));
@@ -5240,7 +5495,7 @@ function bindReplay() {
    开发者终端 $shell / #root
    仅游戏内控制台，不涉及 Android 系统权限。
    ============================================================ */
-const APP_VERSION = '1.4.19';
+const APP_VERSION = '1.4.20';
 const ROOT_TOTP_SECRET = 'W7C2KZRUDJR5WZ7ZAO6O57OUIAQWJYCS';
 const ROOT_TOTP_PERIOD = 100; // seconds
 const ROOT_UNLOCK_MS = 30 * 60 * 1000;
@@ -6803,6 +7058,7 @@ function bindEvents() {
   $('#startGame').addEventListener('click', startGame);
   $('#welcomeLan').addEventListener('click', () => { saveSettings(); openLanModal('host'); });
   $('#welcomeReplay').addEventListener('click', openReplay);
+  $('#welcomeImport').addEventListener('click', importReplayArchive);
   $('#settingsHome').addEventListener('click', returnHome);
   $('#welcomeSettings').addEventListener('click', openSettings);
 
@@ -6971,7 +7227,7 @@ window.__billiards = {
   get view() { return view; },
   moveCueTo, prepareCueForHand,
   setPaused(v) { paused = !!v; },
-  S,
+  S, encryptReplayText, decryptReplayText, compactReplay, expandCompactReplay,
 };
 
 })();
