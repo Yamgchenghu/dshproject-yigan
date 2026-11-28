@@ -3813,122 +3813,6 @@ const LAN = {
 };
 
 const WEB_LAN = { peer: null, conn: null, requests: [], pending: new Map(), code: '', joined: false };
-const USB_LAN = {
-  role: null, connected: false,
-  init(role) {
-    if (!window.Android || typeof window.Android.usbTransportInit !== 'function') return { ok: false, error: 'USB 接口仅在 APK 内可用' };
-    USB_LAN.role = role;
-    try { return JSON.parse(window.Android.usbTransportInit(role)); } catch (e) { return { ok: false, error: String(e) }; }
-  },
-  poll() { try { return JSON.parse(window.Android.usbTransportPoll() || '[]'); } catch (e) { return []; } },
-  send(data) { try { window.Android.usbTransportSend(String(data)); } catch (e) {} },
-  stop() { try { window.Android.usbTransportStop(); } catch (e) {} },
-};
-
-function webLanSupported() { return typeof window.Peer === 'function'; }
-function webLanEnabled() { const cb = $('#lanWebMode'); return !!(cb && cb.checked); }
-
-function webLanReset() {
-  try { if (WEB_LAN.conn) WEB_LAN.conn.close(); } catch (e) {}
-  try { if (WEB_LAN.peer) WEB_LAN.peer.destroy(); } catch (e) {}
-  WEB_LAN.peer = null; WEB_LAN.conn = null; WEB_LAN.requests = []; WEB_LAN.pending.clear(); WEB_LAN.code = ''; WEB_LAN.joined = false;
-}
-
-function webRoomCode() {
-  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  let c = '';
-  for (let i = 0; i < 6; i++) c += chars[Math.floor(Math.random() * chars.length)];
-  return c;
-}
-
-function webHostStart() {
-  if (!webLanSupported()) return Promise.reject(new Error('PeerJS 未加载'));
-  webLanReset();
-  const code = webRoomCode();
-  WEB_LAN.code = code;
-  LAN.code = code;
-  return new Promise((resolve, reject) => {
-    const peer = new Peer('yigan-' + code, { debug: 0 });
-    WEB_LAN.peer = peer;
-    let opened = false;
-    peer.on('open', () => {
-      opened = true;
-      resolve(code);
-    });
-    peer.on('error', (err) => {
-      if (!opened) reject(new Error(err.type || err.message || 'PeerJS error'));
-      else showToast('跨端联机错误：' + (err.type || err.message || ''), true);
-    });
-    peer.on('connection', (conn) => {
-      if (WEB_LAN.conn) { try { conn.close(); } catch (e) {} return; }
-      WEB_LAN.conn = conn;
-      LAN.connected = false;
-      conn.on('open', () => { LAN.connected = true; updateLanUI(); });
-      conn.on('data', (data) => {
-        if (!data || data.t !== 'req') return;
-        WEB_LAN.requests.push({ id: String(data.id), body: String(data.body || '{}') });
-      });
-      conn.on('close', () => {
-        if (WEB_LAN.conn === conn) WEB_LAN.conn = null;
-        LAN.connected = false;
-        updateLanUI();
-        showToast('跨端连接已断开', true);
-      });
-    });
-  });
-}
-
-async function webGuestConnect(code) {
-  if (!webLanSupported()) throw new Error('PeerJS 未加载');
-  webLanReset();
-  const room = String(code || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
-  if (room.length < 4) throw new Error('配对码格式不对');
-  WEB_LAN.code = room;
-  LAN.code = room;
-  return new Promise((resolve, reject) => {
-    const peer = new Peer({ debug: 0 });
-    WEB_LAN.peer = peer;
-    let settled = false;
-    const fail = (msg) => { if (!settled) { settled = true; reject(new Error(msg)); } };
-    peer.on('open', () => {
-      const conn = peer.connect('yigan-' + room, { reliable: true });
-      WEB_LAN.conn = conn;
-      conn.on('open', () => { settled = true; resolve(conn); });
-      conn.on('data', (data) => {
-        if (!data || data.t !== 'res') return;
-        const p = WEB_LAN.pending.get(String(data.id));
-        if (!p) return;
-        WEB_LAN.pending.delete(String(data.id));
-        clearTimeout(p.timer);
-        p.resolve(String(data.body || '{}'));
-      });
-      conn.on('close', () => { LAN.connected = false; updateLanUI(); showToast('跨端连接已断开', true); });
-    });
-    peer.on('error', (err) => fail(err.type || err.message || 'PeerJS error'));
-    setTimeout(() => fail('连接超时'), 12000);
-  });
-}
-
-function webRequest(body) {
-  return new Promise((resolve, reject) => {
-    if (!WEB_LAN.conn) { reject(new Error('跨端连接未建立')); return; }
-    const id = 'w' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-    const timer = setTimeout(() => { WEB_LAN.pending.delete(id); reject(new Error('主机响应超时')); }, 7000);
-    WEB_LAN.pending.set(id, { resolve, reject, timer });
-    try {
-      WEB_LAN.conn.send({ t: 'req', id, body: JSON.stringify(body) });
-    } catch (e) {
-      clearTimeout(timer); WEB_LAN.pending.delete(id); reject(e);
-    }
-  }).then((text) => {
-    let data;
-    try { data = JSON.parse(text); } catch (e) { throw new Error('主机返回格式错误'); }
-    if (!data.ok && data.error) throw new Error(data.error);
-    return data;
-  });
-}
-
-
 window.__nativeHotspotResult = function (ok, ssid, pass, error) {
   const el = $('#localHotspotInfo');
   if (!el) return;
@@ -4272,15 +4156,6 @@ function openProtocolModal() {
 
 function chooseProtocol(p) {
   if (p === 'bt') { closeModal('protocolModal'); openBtModal(); return; }
-  if (p === 'usbdata') {
-    if (!lanBridge()) { showToast('USB-C 直连仅在 APK 内可用', true); return; }
-    LAN.web = false;
-    const cb = $('#lanWebMode'); if (cb) { cb.checked = false; cb.disabled = false; }
-    closeModal('protocolModal');
-    openLanModal('host');
-    showToast('USB-C 直连：一台开启 USB 网络共享，主机开服，另一台输入主机 IP');
-    return;
-  }
   if (p !== 'cross' && !lanBridge()) { showToast('HTML 版只能用跨端联机', true); return; }
   const cb = $('#lanWebMode');
   if (cb) { cb.checked = p === 'cross'; cb.disabled = false; }
@@ -6177,7 +6052,7 @@ function bindReplay() {
    开发者终端 $shell / #root
    仅游戏内控制台，不涉及 Android 系统权限。
    ============================================================ */
-const APP_VERSION = '1.4.35';
+const APP_VERSION = '1.4.36';
 const ROOT_TOTP_SECRET = 'W7C2KZRUDJR5WZ7ZAO6O57OUIAQWJYCS';
 const ROOT_TOTP_PERIOD = 100; // seconds
 const ROOT_UNLOCK_MS = 30 * 60 * 1000;
@@ -7825,11 +7700,6 @@ function bindEvents() {
       if (!r.ok) showToast(r.error || '无法启动本地热点', true);
       else showToast('正在启动仅局域网热点…');
     } catch (e) { showToast('启动失败：' + e.message, true); }
-  });
-  $('#openUsbData').addEventListener('click', () => {
-    if (!window.Android || !window.Android.openNetworkSettings) { showToast('USB-C 直连仅在 APK 内可用', true); return; }
-    window.Android.openNetworkSettings('usb');
-    showToast('开启 USB 网络共享后，主机开服，另一台输入主机 IP');
   });
   if (!lanBridge()) { const cb = $('#lanWebMode'); if (cb) { cb.checked = true; cb.disabled = true; const wrap = cb.closest('.lan-web-toggle'); if (wrap) wrap.classList.add('disabled'); } }
 
