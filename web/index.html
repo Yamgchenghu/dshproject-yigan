@@ -240,7 +240,7 @@
         <h3>关于</h3>
         <div class="about-row">
           <span>一杆清台</span>
-          <button type="button" id="versionTap" title="连续点击 7 次开启开发者模式">v1.4.28</button>
+          <button type="button" id="versionTap" title="连续点击 7 次开启开发者模式">v1.4.29</button>
           <span id="devState">开发者模式未开启</span>
         </div>
         <button type="button" id="devOpenTerm" class="ghost dev-open" hidden>打开 $shell</button>
@@ -304,9 +304,26 @@
       <button data-proto="usbnet"><b>USB-C 网络共享</b><small>系统 USB 网卡 + 主机 IP</small></button>
       <button data-proto="hotspot"><b>Wi-Fi 热点</b><small>无网环境，手机热点 + 主机 IP</small></button>
       <button data-proto="usbdata" class="disabled"><b>USB-C 数据</b><small>接口已预留，尚未实现</small></button>
-      <button data-proto="bt" class="disabled"><b>蓝牙</b><small>后续原生通道</small></button>
+      <button data-proto="bt"><b>蓝牙</b><small>APK↔APK，经典蓝牙 RFCOMM</small></button>
     </div>
     <p class="protocol-note">HTML 版只能用跨端联机；USB/热点/蓝牙需要 APK。</p>
+  </div>
+</div>
+
+<div class="overlay" id="btModal">
+  <div class="modal protocol-modal">
+    <div class="modal-head"><div><div class="eyebrow">BLUETOOTH</div><h2>蓝牙联机</h2></div><button class="x" data-close="btModal">✕</button></div>
+    <div class="protocol-list">
+      <button id="btHostBtn"><b>作为房主</b><small>开启蓝牙房，等待另一台 APK 加入</small></button>
+      <div class="bt-status" id="btStatus">未连接</div>
+      <label class="field"><span>已配对设备</span><select id="btDevices"></select></label>
+      <div class="field-row">
+        <button class="ghost" id="btRefresh">刷新设备</button>
+        <button class="primary" id="btJoinBtn">连接并加入</button>
+      </div>
+      <button class="ghost" id="btSettings">打开系统蓝牙设置/配对</button>
+    </div>
+    <p class="protocol-note">需要双方先在系统蓝牙中配对；HTML 不支持蓝牙 Classic。</p>
   </div>
 </div>
 
