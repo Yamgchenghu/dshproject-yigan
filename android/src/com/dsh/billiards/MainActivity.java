@@ -3,6 +3,12 @@ package com.dsh.billiards;
 import android.app.Activity;
 import android.content.ContentValues;
 import android.content.Intent;
+import android.Manifest;
+import android.content.pm.PackageManager;
+import android.bluetooth.BluetoothAdapter;
+import android.bluetooth.BluetoothDevice;
+import android.bluetooth.BluetoothServerSocket;
+import android.bluetooth.BluetoothSocket;
 import android.database.Cursor;
 import android.provider.OpenableColumns;
 import android.provider.Settings;
@@ -25,6 +31,11 @@ import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 
 import java.io.ByteArrayOutputStream;
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
+import java.util.UUID;
+import java.util.Set;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -43,6 +54,16 @@ public class MainActivity extends Activity {
     private WebView web;
     private final ExecutorService io = Executors.newCachedThreadPool();
     private LanHost lanHost;
+    private static final UUID BT_UUID = UUID.fromString("8b6d6f3a-2c1d-4e6f-9a7b-1f2e3d4c5b6a");
+    private BluetoothAdapter btAdapter;
+    private BluetoothServerSocket btServer;
+    private BluetoothSocket btSocket;
+    private Thread btAcceptThread;
+    private Thread btReadThread;
+    private boolean btRunning = false;
+    private boolean btHost = false;
+    private final ConcurrentLinkedQueue<String> btInbox = new ConcurrentLinkedQueue<>();
+    private int btSeq = 0;
     private static final int REQ_FILE_SAVE = 7101;
     private static final int REQ_FILE_OPEN = 7102;
     private int filePickMode = 0;
@@ -241,6 +262,87 @@ public class MainActivity extends Activity {
         }
     }
 
+    private boolean hasBtPermissions() {
+        if (Build.VERSION.SDK_INT >= 31) {
+            return checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
+                    && checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN) == PackageManager.PERMISSION_GRANTED;
+        }
+        return true;
+    }
+
+    private void requestBtPermissions() {
+        if (Build.VERSION.SDK_INT >= 31) {
+            requestPermissions(new String[]{Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN}, 7301);
+        }
+    }
+
+    private void btStatusCallback(boolean connected, String error) {
+        if (web == null) return;
+        try {
+            final String js = "window.__nativeBtStatus&&window.__nativeBtStatus(" + connected + "," + JSONObject.quote(error == null ? "" : error) + ")";
+            web.post(() -> web.evaluateJavascript(js, null));
+        } catch (Exception ignored) {}
+    }
+
+    private synchronized void writeBtFrame(String json) {
+        BluetoothSocket s = btSocket;
+        if (s == null || !s.isConnected()) return;
+        try {
+            byte[] data = json.getBytes(StandardCharsets.UTF_8);
+            DataOutputStream out = new DataOutputStream(s.getOutputStream());
+            out.writeInt(data.length);
+            out.write(data);
+            out.flush();
+        } catch (Exception e) {
+            btStatusCallback(false, "蓝牙写入失败");
+        }
+    }
+
+    private void startBtRead(BluetoothSocket socket) {
+        if (btReadThread != null) return;
+        btReadThread = new Thread(() -> {
+            try {
+                DataInputStream in = new DataInputStream(socket.getInputStream());
+                while (btRunning && socket.isConnected()) {
+                    int len = in.readInt();
+                    if (len <= 0 || len > 512 * 1024) break;
+                    byte[] data = new byte[len];
+                    in.readFully(data);
+                    String json = new String(data, StandardCharsets.UTF_8);
+                    if (btHost) {
+                        btInbox.add(json);
+                    } else {
+                        try {
+                            org.json.JSONObject o = new org.json.JSONObject(json);
+                            final String id = o.optString("id", "");
+                            final String body = o.optString("body", "{}");
+                            if (web != null) {
+                                final String js = "window.__nativeBtResult&&window.__nativeBtResult(" + JSONObject.quote(id) + "," + JSONObject.quote(body) + ")";
+                                web.post(() -> web.evaluateJavascript(js, null));
+                            }
+                        } catch (Exception ignored) {}
+                    }
+                }
+            } catch (Exception ignored) {
+            } finally {
+                btStatusCallback(false, "蓝牙连接断开");
+            }
+        }, "yigan-bt-read");
+        btReadThread.setDaemon(true);
+        btReadThread.start();
+    }
+
+    private void btStopInternal() {
+        btRunning = false;
+        try { if (btServer != null) btServer.close(); } catch (Exception ignored) {}
+        try { if (btSocket != null) btSocket.close(); } catch (Exception ignored) {}
+        btServer = null;
+        btSocket = null;
+        btInbox.clear();
+        btReadThread = null;
+        btAcceptThread = null;
+    }
+
     @Override
     protected void onDestroy() {
         if (lanHost != null) { lanHost.stop(); lanHost = null; }
@@ -415,6 +517,133 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void usbTransportStop() { /* reserved */ }
+
+        @JavascriptInterface
+        public String btStatus() {
+            try {
+                JSONObject o = new JSONObject();
+                o.put("ok", btAdapter != null && btAdapter.isEnabled());
+                o.put("enabled", btAdapter != null && btAdapter.isEnabled());
+                o.put("connected", btSocket != null && btSocket.isConnected());
+                o.put("host", btHost);
+                o.put("name", btAdapter == null ? "" : btAdapter.getName());
+                return o.toString();
+            } catch (Exception e) { return "{\"ok\":false}"; }
+        }
+
+        @JavascriptInterface
+        public String btBonded() {
+            if (!hasBtPermissions()) { requestBtPermissions(); return "[]"; }
+            JSONArray arr = new JSONArray();
+            try {
+                BluetoothAdapter a = BluetoothAdapter.getDefaultAdapter();
+                if (a == null || !a.isEnabled()) return "[]";
+                Set<BluetoothDevice> devices = a.getBondedDevices();
+                for (BluetoothDevice d : devices) {
+                    JSONObject o = new JSONObject();
+                    o.put("name", d.getName() == null ? d.getAddress() : d.getName());
+                    o.put("address", d.getAddress());
+                    arr.put(o);
+                }
+            } catch (Exception ignored) {}
+            return arr.toString();
+        }
+
+        @JavascriptInterface
+        public String btHostStart() {
+            if (!hasBtPermissions()) { requestBtPermissions(); return "{\"ok\":false,\"error\":\"请授权蓝牙权限后重试\"}"; }
+            try {
+                btStopInternal();
+                btAdapter = BluetoothAdapter.getDefaultAdapter();
+                if (btAdapter == null || !btAdapter.isEnabled()) {
+                    return "{\"ok\":false,\"error\":\"请先打开蓝牙并配对\"}";
+                }
+                btServer = btAdapter.listenUsingRfcommWithServiceRecord("Yigan", BT_UUID);
+                btRunning = true;
+                btHost = true;
+                btAcceptThread = new Thread(() -> {
+                    while (btRunning) {
+                        try {
+                            BluetoothSocket s = btServer.accept();
+                            if (s == null) continue;
+                            btSocket = s;
+                            startBtRead(s);
+                            btStatusCallback(true, "");
+                        } catch (Exception e) {
+                            if (btRunning) btStatusCallback(false, "蓝牙连接断开");
+                        }
+                    }
+                }, "yigan-bt-accept");
+                btAcceptThread.setDaemon(true);
+                btAcceptThread.start();
+                return "{\"ok\":true,\"name\":\"" + (btAdapter.getName() == null ? "" : btAdapter.getName().replace("\"", "")) + "\"}";
+            } catch (Exception e) {
+                btStopInternal();
+                try { return "{\"ok\":false,\"error\":" + JSONObject.quote(String.valueOf(e.getMessage())) + "}"; }
+                catch (Exception ignored) { return "{\"ok\":false}"; }
+            }
+        }
+
+        @JavascriptInterface
+        public String btConnect(String address) {
+            if (!hasBtPermissions()) { requestBtPermissions(); return "{\"ok\":false,\"error\":\"请授权蓝牙权限后重试\"}"; }
+            try {
+                btStopInternal();
+                btAdapter = BluetoothAdapter.getDefaultAdapter();
+                if (btAdapter == null || !btAdapter.isEnabled()) {
+                    return "{\"ok\":false,\"error\":\"请先打开蓝牙\"}";
+                }
+                BluetoothDevice d = btAdapter.getRemoteDevice(address);
+                btAdapter.cancelDiscovery();
+                btSocket = d.createRfcommSocketToServiceRecord(BT_UUID);
+                btHost = false;
+                btRunning = true;
+                io.execute(() -> {
+                    try {
+                        btSocket.connect();
+                        startBtRead(btSocket);
+                        btStatusCallback(true, "");
+                    } catch (Exception e) {
+                        btStatusCallback(false, "连接失败：" + e.getMessage());
+                    }
+                });
+                return "{\"ok\":true,\"connecting\":true}";
+            } catch (Exception e) {
+                try { return "{\"ok\":false,\"error\":" + JSONObject.quote(String.valueOf(e.getMessage())) + "}"; }
+                catch (Exception ignored) { return "{\"ok\":false}"; }
+            }
+        }
+
+        @JavascriptInterface
+        public String btPoll() {
+            JSONArray arr = new JSONArray();
+            try {
+                String r;
+                int n = 0;
+                while (n < 16 && (r = btInbox.poll()) != null) { arr.put(r); n++; }
+            } catch (Exception ignored) {}
+            return arr.toString();
+        }
+
+        @JavascriptInterface
+        public void btReply(String id, String body) {
+            writeBtFrame("{\"id\":" + JSONObject.quote(id == null ? "" : id) + ",\"body\":" + JSONObject.quote(body == null ? "" : body) + "}");
+        }
+
+        @JavascriptInterface
+        public void btRequest(String id, String body) {
+            writeBtFrame("{\"id\":" + JSONObject.quote(id == null ? "" : id) + ",\"body\":" + JSONObject.quote(body == null ? "" : body) + "}");
+        }
+
+        @JavascriptInterface
+        public void btStop() { btStopInternal(); }
+
+        @JavascriptInterface
+        public void btOpenSettings() {
+            runOnUiThread(() -> {
+                try { startActivity(new Intent(Settings.ACTION_BLUETOOTH_SETTINGS)); } catch (Exception ignored) {}
+            });
+        }
 
         @JavascriptInterface
         public void openNetworkSettings(String mode) {
