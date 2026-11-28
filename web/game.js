@@ -274,6 +274,46 @@ function setAiSandboxUsedFor(n, player = G.current) {
   else G.aiSandboxUsed = n;
 }
 
+function apiConnCount(player = G.current) {
+  if (!G) return 0;
+  return Array.isArray(G.apiConnFailures) ? (G.apiConnFailures[player] || 0) : (G.apiConnFailures || 0);
+}
+
+function apiRespCount(player = G.current) {
+  if (!G) return 0;
+  return Array.isArray(G.apiRespFailures) ? (G.apiRespFailures[player] || 0) : (G.apiRespFailures || 0);
+}
+
+function apiFailureError(message, type) {
+  const e = new Error(message);
+  e.apiFailureType = type;
+  return e;
+}
+
+function classifyApiFailure(err) {
+  if (err && err.apiFailureType) return err.apiFailureType;
+  const msg = String(err && err.message || err || '');
+  if (/请求超时|timeout|timed out|network|failed to fetch|fetch failed|连接失败|无法连接|ECONN|ENOTFOUND|socket|TLS|GnuTLS/i.test(msg)) return 'connection';
+  return 'response';
+}
+
+function recordApiFailure(error, player = G.current) {
+  if (!G) return { type: 'response', connection: 0, response: 0, limit: false };
+  const type = classifyApiFailure(error);
+  if (type === 'connection') {
+    if (!Array.isArray(G.apiConnFailures)) G.apiConnFailures = [0, 0];
+    G.apiConnFailures[player] = (G.apiConnFailures[player] || 0) + 1;
+  } else {
+    if (!Array.isArray(G.apiRespFailures)) G.apiRespFailures = [0, 0];
+    G.apiRespFailures[player] = (G.apiRespFailures[player] || 0) + 1;
+  }
+  if (!Array.isArray(G.apiFailureLog)) G.apiFailureLog = [[], []];
+  if (!Array.isArray(G.apiFailureLog[player])) G.apiFailureLog[player] = [];
+  G.apiFailureLog[player].push({ type, at: new Date().toISOString(), error: String(error && error.message || error || '').slice(0, 300) });
+  if (G.apiFailureLog[player].length > 20) G.apiFailureLog[player].shift();
+  return { type, connection: apiConnCount(player), response: apiRespCount(player), limit: apiConnCount(player) >= 3 || apiRespCount(player) >= 15 };
+}
+
 function seatProfile(player = G.current) {
   const seat = G && G.seats ? G.seats[player] : null;
   if (!seat || seat.type !== 'ai') return null;
@@ -622,6 +662,9 @@ function newGame(opts = {}) {
     aiLevel: { 0: seats[0].difficulty || S.difficulty, 1: seats[1].difficulty || S.difficulty },
     aiThinkLimit: AI_THINK_OVERRIDE,
     aiSandboxUsed: [0, 0],
+    apiConnFailures: [0, 0],
+    apiRespFailures: [0, 0],
+    apiFailureLog: [[], []],
     _hintKey: null,
     _hint: null,
   };
@@ -1377,6 +1420,12 @@ function endShot({ continueTurn = false, foul = false, ballInHand = false, banne
     // Sandbox budget is per turn: reset only when this player starts a new turn.
     if (Array.isArray(G.aiSandboxUsed)) G.aiSandboxUsed[opp] = 0;
     else G.aiSandboxUsed = 0;
+    if (Array.isArray(G.apiConnFailures)) G.apiConnFailures[opp] = 0;
+    else G.apiConnFailures = 0;
+    if (Array.isArray(G.apiRespFailures)) G.apiRespFailures[opp] = 0;
+    else G.apiRespFailures = 0;
+    if (Array.isArray(G.apiFailureLog)) G.apiFailureLog[opp] = [];
+    else G.apiFailureLog = [];
   }
   G.ballInHand = !!ballInHand;
   G.freeBallDrag = false;
@@ -2145,7 +2194,7 @@ function simulateSandboxProposal(proposal) {
   finally { cue.x = old.x; cue.y = old.y; cue.vx = 0; cue.vy = 0; }
 }
 
-async function askModelWithSandbox(cands, profile = null, thinkLevel = null) {
+async function askModelWithSandbox(cands, profile = null, thinkLevel = null, apiFailureLog = []) {
   const limit = aiThinkRounds();
   const feedback = [];
   let used = aiSandboxUsedFor(G.current);
@@ -2157,7 +2206,7 @@ async function askModelWithSandbox(cands, profile = null, thinkLevel = null) {
     const sandbox = { used, limit, remaining: Math.max(0, limit - used) };
     let res;
     try {
-      res = await askModel(cands, feedback, call, limit, sandbox, profile, thinkLevel, used);
+      res = await askModel(cands, feedback, call, limit, sandbox, profile, thinkLevel, used, apiFailureLog);
     } catch (e) {
       const msg = String(e && e.message || e);
       replayRecordAi({ type: 'error', call: call + 1, error: msg });
@@ -2260,32 +2309,55 @@ async function aiTakeShot(token) {
     let reason = '';
     const profile = seatProfile(G.current);
     const useLocalFreeBall = wasInHand && S.freeBallLocal !== false;
-    if (profile && !useLocalFreeBall) {
+    const canTryApi = profile && !useLocalFreeBall && apiConnCount(G.current) < 3 && apiRespCount(G.current) < 15;
+    if (canTryApi) {
       const top = cands.slice(0, 8);
-      try {
-        const out = await askModelWithSandbox(top, profile, seatThinkLevel(G.current));
-        chosen = out.chosen;
-        reason = out.reason || '';
-        if (chosen.type === 'model') {
-          addLog(`大模型选择：角度 ${(chosen.angle * 180 / Math.PI).toFixed(1)}° · 力度 ${Math.round(chosen.power * 100)}%`, true);
-        } else {
-          addLog(`大模型选择：${chosen.note}${chosen.target ? ' · ' + targetName(chosen.target) : ''}`, true);
+      let attempt = 0;
+      while (apiConnCount(G.current) < 3 && apiRespCount(G.current) < 15 && attempt < 20) {
+        attempt++;
+        try {
+          const out = await askModelWithSandbox(top, profile, seatThinkLevel(G.current), G.apiFailureLog[G.current] || []);
+          chosen = out.chosen;
+          reason = out.reason || '';
+          if (chosen.type === 'model') {
+            addLog(`大模型选择：角度 ${(chosen.angle * 180 / Math.PI).toFixed(1)}° · 力度 ${Math.round(chosen.power * 100)}%`, true);
+          } else {
+            addLog(`大模型选择：${chosen.note}${chosen.target ? ' · ' + targetName(chosen.target) : ''}`, true);
+          }
+          replayRecordFinal(chosen, 'api:' + (profile.name || profile.id), reason);
+          break;
+        } catch (e) {
+          const errMsg = String(e && e.message || e).slice(0, 160);
+          const state = recordApiFailure(e, G.current);
+          replayRecordAi({
+            type: 'api-failure', call: attempt, failureType: state.type,
+            connection: state.connection, response: state.response, limit: state.limit, error: errMsg,
+          });
+          const label = state.type === 'connection'
+            ? `连接失败 ${state.connection}/3`
+            : `返回失败 ${state.response}/15`;
+          addLog(`API ${label}：${errMsg}`, true);
+          showToast(`API ${label}${state.limit ? '，本回合改用本地' : '，正在提醒 AI 重试'}`, true);
+          if (state.limit) break;
+          await sleep(450);
+          if (token !== aiToken || !G) return;
         }
-        replayRecordFinal(chosen, 'api:' + (profile.name || profile.id), reason);
-      } catch (e) {
-        const errMsg = String(e && e.message || e).slice(0, 90);
-        replayRecordAi({ type: 'error', error: errMsg });
-        addLog('大模型调用失败：' + errMsg, true);
-        showToast('API 失败：' + errMsg, true);
+      }
+      if (!chosen) {
         chosen = chooseLocalShot(cands);
-        replayRecordFinal(chosen, 'local-fallback', '大模型失败，本地接管');
+        const why = `API 本回合连接失败 ${apiConnCount(G.current)}/3、返回失败 ${apiRespCount(G.current)}/15，本地接管`;
+        replayRecordFinal(chosen, 'local-fallback', why);
+        addLog(why, true);
       }
     } else {
       chosen = chooseLocalShot(cands);
-      replayRecordFinal(chosen, useLocalFreeBall ? 'local-freeball' : 'local', useLocalFreeBall ? '自由球交由本地算法处理' : '');
+      const limitHit = apiConnCount(G.current) >= 3 || apiRespCount(G.current) >= 15;
+      const source = useLocalFreeBall ? 'local-freeball' : (limitHit ? 'local-fallback' : 'local');
+      const why = useLocalFreeBall ? '自由球交由本地算法处理' : (limitHit ? `API 本回合连接失败 ${apiConnCount(G.current)}/3、返回失败 ${apiRespCount(G.current)}/15，改用本地` : '');
+      replayRecordFinal(chosen, source, why);
       if (useLocalFreeBall) addLog('自由球：本地算法选位/选杆', true);
+      else if (limitHit) addLog(why, true);
     }
-
     if (!chosen) { endGame(0, '对手认输'); return; }
     if (token !== aiToken || !G) return;
     applyCandidateCue(chosen);
@@ -2583,8 +2655,9 @@ async function callLLM(messages, maxTokens = 500, profile = null, thinkLevel = n
   try {
     res = await httpPost(url, headers, body);
   } catch (e) {
-    recordApiCall(traceMeta, cfg, bodyObj, attempt, started, null, null, '', e && e.message ? e.message : e);
-    throw e;
+    const msg = e && e.message ? e.message : String(e);
+    recordApiCall(traceMeta, cfg, bodyObj, attempt, started, null, null, '', msg);
+    throw apiFailureError(msg, 'connection');
   }
   if ((res.status === 400 || res.status === 422) && (bodyObj.reasoning_effort || bodyObj.thinking || bodyObj.output_config)) {
     // Some OpenAI-compatible endpoints reject reasoning fields; keep the shot usable.
@@ -2602,8 +2675,9 @@ async function callLLM(messages, maxTokens = 500, profile = null, thinkLevel = n
     try {
       res = await httpPost(url, headers, body);
     } catch (e) {
-      recordApiCall(traceMeta, cfg, bodyObj, attempt, started, null, null, '', e && e.message ? e.message : e);
-      throw e;
+      const msg = e && e.message ? e.message : String(e);
+      recordApiCall(traceMeta, cfg, bodyObj, attempt, started, null, null, '', msg);
+      throw apiFailureError(msg, 'connection');
     }
   }
   if (res.status < 200 || res.status >= 300) {
@@ -2614,13 +2688,13 @@ async function callLLM(messages, maxTokens = 500, profile = null, thinkLevel = n
     } catch (e) { /* ignore */ }
     const err = `HTTP ${res.status}：${String(msg).slice(0, 160)}`;
     recordApiCall(traceMeta, cfg, bodyObj, attempt, started, res, null, '', err);
-    throw new Error(err);
+    throw apiFailureError(err, 'response');
   }
   let data;
   try { data = JSON.parse(res.text.replace(/^\uFEFF/, '')); }
   catch (e) {
     recordApiCall(traceMeta, cfg, bodyObj, attempt, started, res, null, '', '模型返回的不是 JSON');
-    throw new Error('模型返回的不是 JSON');
+    throw apiFailureError('模型返回的不是 JSON', 'response');
   }
   let text = '';
   if (cfg.protocol === 'anthropic') {
@@ -2634,7 +2708,7 @@ async function callLLM(messages, maxTokens = 500, profile = null, thinkLevel = n
   }
   if (!text) {
     recordApiCall(traceMeta, cfg, bodyObj, attempt, started, res, data, '', '模型没有返回内容');
-    throw new Error('模型没有返回内容');
+    throw apiFailureError('模型没有返回内容', 'response');
   }
   recordApiCall(traceMeta, cfg, bodyObj, attempt, started, res, data, text, '');
   return text;
@@ -2790,7 +2864,7 @@ function compactFeedback(entry) {
   };
 }
 
-function stateForModel(cands, feedback = [], sandbox = null) {
+function stateForModel(cands, feedback = [], sandbox = null, apiFailureLog = []) {
   const p = G.players[G.current];
   const last = feedback.length ? feedback[feedback.length - 1] : null;
   const active = G.balls.filter((b) => b.active);
@@ -2816,6 +2890,9 @@ function stateForModel(cands, feedback = [], sandbox = null) {
     open: !!G.openTable,
     inHand: !!G.ballInHand,
     freeBallPlaced: !!G.freeBallPlaced,
+    apiConnFailures: apiConnCount(G.current),
+    apiRespFailures: apiRespCount(G.current),
+    apiFailureLog: Array.isArray(apiFailureLog) ? apiFailureLog.slice(-5) : [],
     freeBall: (G.freeBallPlaced || G.ballInHand) ? {
       active: true, cuePlaced: !!G.freeBallPlaced,
       cue: cueBall() ? [Math.round(cueBall().x), Math.round(cueBall().y)] : null,
@@ -2850,8 +2927,8 @@ function stateForModel(cands, feedback = [], sandbox = null) {
   };
 }
 
-async function askModel(cands, simulations = [], round = 0, limit = 0, sandbox = null, profile = null, thinkLevel = null, sandboxOrdinal = null) {
-  const state = stateForModel(cands, simulations, sandbox);
+async function askModel(cands, simulations = [], round = 0, limit = 0, sandbox = null, profile = null, thinkLevel = null, sandboxOrdinal = null, apiFailureLog = []) {
+  const state = stateForModel(cands, simulations, sandbox, apiFailureLog);
   let user = `当前局面：\n${JSON.stringify(state)}\n\n`;
   if (simulations.length) {
     user += `上一次反馈在 lastFeedback（沙箱结果或 limitReached）；只根据最近一次结果修正。\n`;
@@ -2859,6 +2936,7 @@ async function askModel(cands, simulations = [], round = 0, limit = 0, sandbox =
   const lastFb = simulations.length ? simulations[simulations.length - 1] : null;
   if (lastFb && lastFb.mustJson) user += '上一次回复不是合法 JSON。这次必须只输出一个 JSON 对象，第一个字符必须是 {，最后一个字符是 }，不要解释。\n';
   user += `这是第 ${round + 1} 次判断。沙箱已用 ${sandbox ? sandbox.used : 0}/${limit}，剩余 ${sandbox ? sandbox.remaining : limit} 次。\n`;
+  if (apiFailureLog && apiFailureLog.length) user += `本回合 API 连接失败 ${apiConnCount(G.current)}/3 次、返回失败 ${apiRespCount(G.current)}/15 次：${apiFailureLog.map((x) => (x.type === 'connection' ? '连接：' : '返回：') + x.error).join('；')}。这是重试，请根据失败原因修正，不要重复同样的错误。\n`;
   if (G.freeBallPlaced || G.ballInHand) user += '这是自由球：白球位置由候选 cueX/cueY 给出；请优先返回候选 id，不要返回坐标，也不要要求再次移动白球。\n';
   user += `请返回 {"angle":角度,"power":力度,"try":true|false} 或 {"id":"候选号","power":力度,"try":true|false}。try=false 直接执行，try=true 请求沙箱推演。只输出 JSON。`;
   const traceMeta = {
@@ -5425,6 +5503,8 @@ function replayRenderTrace() {
     } else if (ev.type === 'final') {
       const src = String(ev.source || '').startsWith('api:') ? '大模型最终选择' : (ev.source === 'local-fallback' ? '大模型失败，本地接管' : '本地算法最终选择');
       parts.push(`<div class="rt-line rt-ai">${src} · 角度 ${Number.isFinite(ev.angle) ? (ev.angle * 180 / Math.PI).toFixed(1) + '°' : '—'} · 力度 ${Math.round((ev.power || 0) * 100)}%${ev.reason ? ' · ' + esc(ev.reason) : ''}</div>`);
+    } else if (ev.type === 'api-failure') {
+      parts.push(`<div class="rt-line rt-err">${ev.failureType === 'connection' ? 'API 连接失败 ' + (ev.connection || 0) + '/3' : 'API 返回失败 ' + (ev.response || 0) + '/15'}：${esc(ev.error || '')}</div>`);
     } else if (ev.type === 'error' || ev.type === 'invalid') {
       parts.push(`<div class="rt-line rt-err">${ev.type === 'invalid' ? '输出不合法' : '模型错误'}：${esc(ev.error || '')}</div>`);
     } else if (ev.type === 'limit') {
@@ -5638,7 +5718,7 @@ function bindReplay() {
    开发者终端 $shell / #root
    仅游戏内控制台，不涉及 Android 系统权限。
    ============================================================ */
-const APP_VERSION = '1.4.22';
+const APP_VERSION = '1.4.23';
 const ROOT_TOTP_SECRET = 'W7C2KZRUDJR5WZ7ZAO6O57OUIAQWJYCS';
 const ROOT_TOTP_PERIOD = 100; // seconds
 const ROOT_UNLOCK_MS = 30 * 60 * 1000;
@@ -7377,7 +7457,7 @@ window.__billiards = {
   moveCueTo, prepareCueForHand,
   setPaused(v) { paused = !!v; },
   S, encryptReplayText, decryptReplayText, compactReplay, expandCompactReplay,
-  buildBallInHandCandidates, ballInHandPlacements, chooseAiCuePosition, applyCandidateCue, stateForModel,
+  buildBallInHandCandidates, ballInHandPlacements, chooseAiCuePosition, applyCandidateCue, stateForModel, recordApiFailure, apiConnCount, apiRespCount, apiFailureError,
 };
 
 })();
