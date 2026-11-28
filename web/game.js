@@ -4512,11 +4512,6 @@ function beginReplayThinking(replay) {
   const prompt = $('#replayThinkPrompt');
   const text = $('#replayThinkPromptText');
   if (!prompt) return;
-  const modelSel = $('#replayThinkModel');
-  if (modelSel) {
-    modelSel.innerHTML = (S.aiProfiles || []).map((p) => `<option value="${esc(p.id)}">${esc(p.name || p.id)} · ${esc(p.model || p.provider || '')}</option>`).join('');
-    modelSel.value = (S.aiProfiles || []).some((p) => p.id === S.translateAiId) ? S.translateAiId : (S.activeAiId || (S.aiProfiles[0] || {}).id || '');
-  }
   if (text) text.textContent = `本回放有 ${calls.length} 条模型思考片段，是否在空白处显示？`;
   const tr = $('#replayThinkTranslate');
   if (tr) tr.hidden = !replayThinkingEnglish(replay);
@@ -4538,9 +4533,7 @@ function setReplayThinkMode(mode) {
 
 async function translateReplayText(call) {
   if (REPLAY_THINK_CACHE.has(call.id)) return REPLAY_THINK_CACHE.get(call.id);
-  const sel = $('#replayThinkModel');
-  const selectedId = sel ? sel.value : S.translateAiId;
-  const profile = getAiProfile(selectedId) || activeAiProfile();
+  const profile = getAiProfile(S.translateAiId) || activeAiProfile();
   if (!profile || !profile.apiKey) throw new Error('所选翻译模型未配置 API Key');
   const src = String(call.reasoning || '').slice(0, 6000);
   const raw = await callLLM([
@@ -5237,7 +5230,6 @@ function bindReplay() {
   $('#replayThinkHide').addEventListener('click', () => setReplayThinkMode('hide'));
   $('#replayThinkTranslate').addEventListener('click', () => setReplayThinkMode('translate'));
   $('#replayThinkClose').addEventListener('click', () => setReplayThinkMode('hide'));
-  $('#replayThinkModel').addEventListener('change', (e) => { S.translateAiId = e.target.value; saveSettings(); });
   $('#overReplay').addEventListener('click', () => {
     $('#overModal').classList.remove('show');
     openReplay();
@@ -5248,7 +5240,7 @@ function bindReplay() {
    开发者终端 $shell / #root
    仅游戏内控制台，不涉及 Android 系统权限。
    ============================================================ */
-const APP_VERSION = '1.4.18';
+const APP_VERSION = '1.4.19';
 const ROOT_TOTP_SECRET = 'W7C2KZRUDJR5WZ7ZAO6O57OUIAQWJYCS';
 const ROOT_TOTP_PERIOD = 100; // seconds
 const ROOT_UNLOCK_MS = 30 * 60 * 1000;
@@ -6507,6 +6499,13 @@ function populateAiProfileSelect() {
   sel.value = S.activeAiId || (S.aiProfiles[0] || {}).id || '';
 }
 
+function populateTranslateSelect() {
+  const tr = $('#setTranslateAi');
+  if (!tr) return;
+  tr.innerHTML = (S.aiProfiles || []).map((p) => `<option value="${esc(p.id)}">${esc(p.name || p.id)} · ${esc(p.model || p.provider || '')}</option>`).join('');
+  tr.value = (S.aiProfiles || []).some((p) => p.id === S.translateAiId) ? S.translateAiId : (S.activeAiId || (S.aiProfiles[0] || {}).id || '');
+}
+
 function fillAiProfileForm(profile) {
   if (!profile) return;
   const p = PROVIDERS[profile.provider] || PROVIDERS.custom;
@@ -6572,6 +6571,7 @@ function addAiProfile() {
   S.aiProfiles.push(p);
   S.activeAiId = p.id;
   populateAiProfileSelect();
+  populateTranslateSelect();
   fillAiProfileForm(p);
   renderSeatSelectors();
   updateSeatNote();
@@ -6585,7 +6585,9 @@ function deleteAiProfile() {
   S.aiProfiles.forEach((p, i) => { if (!p.name) p.name = 'AI ' + (i + 1); });
   S.seats = (S.seats || []).map((seat) => seat.type === 'ai' && seat.aiId === id ? { ...seat, type: 'local' } : seat);
   S.activeAiId = S.aiProfiles[0].id;
+  if (S.translateAiId === id) S.translateAiId = S.activeAiId;
   populateAiProfileSelect();
+  populateTranslateSelect();
   fillAiProfileForm(activeAiProfile());
   renderSeatSelectors();
   updateSeatNote();
@@ -6601,6 +6603,7 @@ function fillSettingsForm() {
   populateProviders();
   populateAiProfileSelect();
   fillAiProfileForm(activeAiProfile());
+  populateTranslateSelect();
   $('#apiStatus').textContent = 'Key 仅保存在本机';
   $('#apiStatus').className = '';
   syncApiSection();
@@ -6647,6 +6650,7 @@ async function saveSettingsAndStart() {
   S.difficulty = $('#setDifficulty').value;
   S.aim = $('#setAim').checked;
   S.sound = $('#setSound').checked;
+  if ($('#setTranslateAi') && $('#setTranslateAi').value) S.translateAiId = $('#setTranslateAi').value;
   const opp = $('#setOpponent').value;
   if (opp === 'lan') {
     S.seats = [{ type: 'human', difficulty: S.difficulty, thinkLevel: 'none' }, { type: 'human', difficulty: S.difficulty, thinkLevel: 'none' }];
