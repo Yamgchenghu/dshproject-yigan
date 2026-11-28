@@ -240,7 +240,7 @@
         <h3>关于</h3>
         <div class="about-row">
           <span>一杆清台</span>
-          <button type="button" id="versionTap" title="连续点击 7 次开启开发者模式">v1.4.33</button>
+          <button type="button" id="versionTap" title="连续点击 7 次开启开发者模式">v1.4.34</button>
           <span id="devState">开发者模式未开启</span>
         </div>
         <button type="button" id="devOpenTerm" class="ghost dev-open" hidden>打开 $shell</button>
@@ -359,6 +359,8 @@
       </section>
       <section data-lan-pane="join" hidden>
         <p class="lan-lead">输入房主屏幕上显示的地址。</p>
+        <button id="lanDiscover" class="ghost">自动发现主机（不用输 IP）</button>
+        <div class="lan-status" id="lanDiscoverStatus">未检测</div>
         <label class="field"><span id="lanJoinLabel">主机地址</span><input id="lanJoinAddr" placeholder="192.168.1.10:8765" autocomplete="off" spellcheck="false"></label>
         <label class="field"><span>你的名字</span><input id="lanJoinName" value="远程玩家" maxlength="12" autocomplete="off"></label>
         <button id="lanJoinBtn" class="primary">连接服务器</button>
