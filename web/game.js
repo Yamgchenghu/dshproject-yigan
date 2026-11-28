@@ -190,6 +190,8 @@ let REPLAY_THINK_MODE = null;
 let REPLAY_THINK_CACHE = new Map();
 let REPLAY_THINK_BUSY = false;
 let REPLAY_THINK_RESERVE = 0;
+let REPLAY_GUIDE_ENABLED = true;
+let REPLAY_GUIDE = null;
 const SANDBOX_TINTS = [
   { name: '蓝', color: '#2f74d0' },
   { name: '橙', color: '#e08a2e' },
@@ -3432,6 +3434,7 @@ function render(now) {
       ctx.strokeRect(TABLE.x - 2, TABLE.y - 2, TABLE.w + 4, TABLE.h + 4);
       ctx.restore();
     }
+    if (REPLAY_ACTIVE) drawReplayGuide(now);
     drawAim(now);
     drawCueStick();
     for (const b of G.balls) {
@@ -4577,6 +4580,7 @@ function closeReplay() {
   hideReplayThinkUI();
   REPLAY_THINK_MODE = null;
   REPLAY_THINK_RESERVE = 0;
+  REPLAY_GUIDE = null;
   tableCache = null;
   updateHUD();
   updateCueDock();
@@ -4668,6 +4672,90 @@ function replayStopAnim() {
   REPLAY_STATE.timer = 0;
 }
 
+function setReplayGuide(seg) {
+  if (!seg || !REPLAY_STATE) { REPLAY_GUIDE = null; return; }
+  const replay = REPLAY_STATE.replay;
+  let angle = null, power = 0.5, before = null;
+  if (seg.type === 'sandbox') {
+    const sb = seg.sandbox || {};
+    const deg = Number(sb.shot && sb.shot.angleDeg);
+    if (Number.isFinite(deg)) angle = deg * Math.PI / 180;
+    power = (Number(sb.shot && sb.shot.power) || 50) / 100;
+    before = sb.before || (seg.shot && seg.shot.before) || replay.initial;
+  } else if (seg.shot) {
+    angle = Number(seg.shot.angle);
+    power = Number(seg.shot.power) || 0.5;
+    before = seg.shot.before || replay.initial;
+  }
+  if (!Number.isFinite(angle) || !before) { REPLAY_GUIDE = null; return; }
+  REPLAY_GUIDE = { angle, power: clamp(power, 0.05, 1), before, type: seg.type };
+}
+
+function clearReplayGuide() {
+  REPLAY_GUIDE = null;
+}
+
+function drawReplayGuide(now) {
+  if (!REPLAY_ACTIVE || !REPLAY_GUIDE_ENABLED || !REPLAY_GUIDE) return;
+  const g = REPLAY_GUIDE;
+  const snap = g.before;
+  const cue = (snap.balls || []).find((b) => b.id === 0 && b.active);
+  if (!cue) return;
+  const R = snap.R || (G && G.R) || 11.2;
+  const dx = Math.cos(g.angle), dy = Math.sin(g.angle);
+  let bestT = Infinity, hit = null;
+  for (const b of (snap.balls || [])) {
+    if (!b.active || b.id === 0) continue;
+    const t = rayCircle(cue.x, cue.y, dx, dy, b.x, b.y, 2 * R);
+    if (t !== null && t > 0.01 && t < bestT) { bestT = t; hit = b; }
+  }
+  const minX = TABLE.x + R, maxX = TABLE.x + TABLE.w - R;
+  const minY = TABLE.y + R, maxY = TABLE.y + TABLE.h - R;
+  let tx = Infinity, ty = Infinity;
+  if (dx > 0.00001) tx = (maxX - cue.x) / dx; else if (dx < -0.00001) tx = (minX - cue.x) / dx;
+  if (dy > 0.00001) ty = (maxY - cue.y) / dy; else if (dy < -0.00001) ty = (minY - cue.y) / dy;
+  const wallT = Math.min(tx, ty);
+  const useHit = hit && bestT < wallT;
+  const endT = useHit ? bestT : wallT;
+  if (!Number.isFinite(endT)) return;
+  const end = { x: cue.x + dx * endT, y: cue.y + dy * endT };
+  const ghost = useHit ? { x: cue.x + dx * bestT, y: cue.y + dy * bestT } : null;
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.setLineDash([9, 9]);
+  ctx.lineDashOffset = -(now / 55) % 18;
+  ctx.strokeStyle = 'rgba(126,224,236,.72)';
+  ctx.lineWidth = 2.1;
+  ctx.beginPath();
+  ctx.moveTo(cue.x + dx * (R + 1), cue.y + dy * (R + 1));
+  ctx.lineTo(end.x, end.y);
+  ctx.stroke();
+  if (ghost) {
+    ctx.setLineDash([4, 4]);
+    ctx.lineWidth = 1.6;
+    ctx.strokeStyle = 'rgba(126,224,236,.8)';
+    ctx.beginPath(); ctx.arc(ghost.x, ghost.y, R, 0, Math.PI * 2); ctx.stroke();
+    const ox = hit.x - ghost.x, oy = hit.y - ghost.y;
+    const od = Math.hypot(ox, oy) || 1;
+    const arrow = { x: hit.x + (ox / od) * 88, y: hit.y + (oy / od) * 88 };
+    ctx.setLineDash([]);
+    ctx.strokeStyle = 'rgba(227,193,115,.6)';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath(); ctx.moveTo(hit.x, hit.y); ctx.lineTo(arrow.x, arrow.y); ctx.stroke();
+    drawArrow(arrow.x, arrow.y, Math.atan2(oy, ox), 7, 'rgba(227,193,115,.75)');
+    ctx.strokeStyle = 'rgba(255,255,255,.18)';
+    ctx.beginPath(); ctx.moveTo(ghost.x, ghost.y); ctx.lineTo(hit.x, hit.y); ctx.stroke();
+  } else {
+    const nx = dx > 0 ? -1 : 1, ny = dy > 0 ? -1 : 1;
+    ctx.strokeStyle = 'rgba(126,224,236,.32)';
+    ctx.beginPath();
+    if (Math.abs(dx) >= Math.abs(dy)) ctx.moveTo(end.x, end.y); else ctx.moveTo(end.x, end.y);
+    ctx.lineTo(end.x + (Math.abs(dx) >= Math.abs(dy) ? nx * 120 : 0), end.y + (Math.abs(dx) >= Math.abs(dy) ? 0 : ny * 120));
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
 function replaySandboxAfter(base, sb) {
   const snap = replayClone(base) || {};
   const r = sb.result || {};
@@ -4702,6 +4790,7 @@ function replayShowShot(i, animate, done) {
   replayUpdateControls();
   if (i < 0) {
     REPLAY_TINT = null;
+    clearReplayGuide();
     replayShowSnapshot(replay.initial);
     if (done) done();
     return;
@@ -4723,6 +4812,7 @@ function replayShowShot(i, animate, done) {
   }
   REPLAY_TINT = tint;
   replayShowSnapshot(before);
+  setReplayGuide(seg);
   if (!animate) {
     replayShowSnapshot(after);
     if (done) done();
@@ -4743,10 +4833,12 @@ function replayShowShot(i, animate, done) {
     const step = (now) => {
       if (!REPLAY_ACTIVE || !REPLAY_STATE || REPLAY_STATE.anim !== id) return;
       const elapsed = now - started;
+      // Each replay turn starts at half speed for its first 0.3s.
+      const mapped = elapsed < 300 ? elapsed * 0.5 : elapsed - 150;
       let frame = frames[0];
-      for (const f of frames) { if (f.t <= elapsed + 30) frame = f; else break; }
+      for (const f of frames) { if (f.t <= mapped + 30) frame = f; else break; }
       replayShowFrame(frame);
-      if (elapsed < duration) {
+      if (mapped < duration) {
         requestAnimationFrame(step);
       } else {
         replayShowSnapshot(after);
@@ -5025,6 +5117,13 @@ function bindReplay() {
     const r = REPLAY_STATE.list[idx];
     if (r) { REPLAY_STATE.playing = false; replayStopAnim(); replayLoad(r); }
   });
+  $('#replayGuide').addEventListener('click', () => {
+    REPLAY_GUIDE_ENABLED = !REPLAY_GUIDE_ENABLED;
+    $('#replayGuide').classList.toggle('active', REPLAY_GUIDE_ENABLED);
+    if (!REPLAY_GUIDE_ENABLED) clearReplayGuide();
+    else if (REPLAY_STATE && REPLAY_STATE.index >= 0) setReplayGuide((REPLAY_STATE.segments || [])[REPLAY_STATE.index]);
+    showToast(REPLAY_GUIDE_ENABLED ? '辅助线已开启' : '辅助线已关闭');
+  });
   $('#replayExport').addEventListener('click', openExportModal);
   $('#exportGo').addEventListener('click', () => { exportReplay(); closeModal('exportModal'); });
   $('#replayThinkShow').addEventListener('click', () => setReplayThinkMode('show'));
@@ -5041,7 +5140,7 @@ function bindReplay() {
    开发者终端 $shell / #root
    仅游戏内控制台，不涉及 Android 系统权限。
    ============================================================ */
-const APP_VERSION = '1.4.12';
+const APP_VERSION = '1.4.13';
 const ROOT_TOTP_SECRET = 'W7C2KZRUDJR5WZ7ZAO6O57OUIAQWJYCS';
 const ROOT_TOTP_PERIOD = 100; // seconds
 const ROOT_UNLOCK_MS = 30 * 60 * 1000;
@@ -6580,6 +6679,7 @@ function bindEvents() {
   $('#aiProfileDel').addEventListener('click', deleteAiProfile);
   $('#startGame').addEventListener('click', startGame);
   $('#welcomeLan').addEventListener('click', () => { saveSettings(); openLanModal('host'); });
+  $('#welcomeReplay').addEventListener('click', openReplay);
   $('#settingsHome').addEventListener('click', returnHome);
   $('#welcomeSettings').addEventListener('click', openSettings);
 

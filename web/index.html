@@ -138,6 +138,7 @@
     <div class="welcome-actions">
       <button class="primary" id="startGame">开始对局</button>
       <button class="ghost" id="welcomeLan">局域网</button>
+      <button class="ghost" id="welcomeReplay">回放</button>
       <button class="ghost" id="welcomeSettings">设置</button>
     </div>
     <div class="fineprint">API Key 只保存在本机 WebView，不会上传到第三方服务器。</div>
@@ -228,7 +229,7 @@
         <h3>关于</h3>
         <div class="about-row">
           <span>一杆清台</span>
-          <button type="button" id="versionTap" title="连续点击 7 次开启开发者模式">v1.4.12</button>
+          <button type="button" id="versionTap" title="连续点击 7 次开启开发者模式">v1.4.13</button>
           <span id="devState">开发者模式未开启</span>
         </div>
         <button type="button" id="devOpenTerm" class="ghost dev-open" hidden>打开 $shell</button>
@@ -388,6 +389,7 @@
       <button data-rmode="match" class="active">对局</button>
       <button data-rmode="thinking">对局+沙箱</button>
     </div>
+    <button id="replayGuide" class="active" title="显示击球辅助线">辅助线</button>
     <button id="replayExport">导出 JSON</button>
     <button class="x replay-x" id="replayClose">✕</button>
   </div>

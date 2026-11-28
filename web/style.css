@@ -296,7 +296,7 @@ button:disabled{opacity:.45}
 .segment button.active b{color:var(--gold)}
 .segment button.active::after{content:"";position:absolute;right:7px;top:7px;width:5px;height:5px;border-radius:50%;background:var(--gold);box-shadow:0 0 8px var(--gold)}
 .api-note{font-size:8.5px;color:var(--dim);margin-top:5px;min-height:12px}
-.welcome-actions{display:flex;gap:8px;justify-content:center;margin-top:16px}
+.welcome-actions{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-top:16px}
 .welcome-actions .primary{flex:1;max-width:240px;height:42px;font-size:13px;letter-spacing:.2em}
 .welcome-actions .ghost{height:42px}
 #welcome .fineprint{padding:10px 0 0}
@@ -856,3 +856,6 @@ body.replay-mode .replay-top{flex:0 0 auto}
 .export-check input:disabled{opacity:.8}
 .replay-think-prompt,.replay-think-panel{pointer-events:auto}
 #exportModal{z-index:80}
+#welcomeReplay{min-width:64px}
+#replayGuide{height:25px;padding:0 9px;font-size:9px;color:#9fb2a5;border:1px solid rgba(255,255,255,.1);border-radius:4px;background:#111a14}
+#replayGuide.active{color:#9fe1ea;border-color:rgba(126,224,236,.35);background:rgba(126,224,236,.08)}
