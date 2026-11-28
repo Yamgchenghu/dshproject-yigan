@@ -23,9 +23,12 @@ import android.widget.FrameLayout;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
+import org.json.JSONArray;
+import org.json.JSONObject;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
@@ -338,6 +341,106 @@ public class MainActivity extends Activity {
                 getSharedPreferences("yigan", MODE_PRIVATE).edit().putString("settings", json).apply();
             } catch (Exception ignored) {
             }
+        }
+
+        private File replayDir() {
+            File ext = getExternalFilesDir(null);
+            if (ext == null) {
+                ext = new File(Environment.getExternalStorageDirectory(), "Android/data/" + getPackageName() + "/files");
+            }
+            File dir = new File(ext, "reviews");
+            if (!dir.exists()) dir.mkdirs();
+            return dir;
+        }
+
+        private String safeReplayName(String name) {
+            String safe = name == null ? "replay.json" : name.replaceAll("[^A-Za-z0-9._-]", "_");
+            if (!safe.toLowerCase().endsWith(".json")) safe += ".json";
+            return safe;
+        }
+
+        private void pruneReplayDir(File dir) {
+            long cutoff = System.currentTimeMillis() - 30L * 24 * 60 * 60 * 1000;
+            File[] files = dir.listFiles();
+            if (files == null) return;
+            for (File f : files) {
+                if (f.isFile() && f.lastModified() < cutoff) f.delete();
+            }
+        }
+
+        @JavascriptInterface
+        public String saveReplayArchive(String name, String content) {
+            try {
+                File dir = replayDir();
+                pruneReplayDir(dir);
+                File f = new File(dir, safeReplayName(name));
+                try (FileOutputStream fos = new FileOutputStream(f)) {
+                    fos.write(content.getBytes(StandardCharsets.UTF_8));
+                }
+                f.setLastModified(System.currentTimeMillis());
+                return f.getAbsolutePath();
+            } catch (Exception e) {
+                return "ERR:" + e.getMessage();
+            }
+        }
+
+        @JavascriptInterface
+        public String listReplayArchives() {
+            try {
+                File dir = replayDir();
+                pruneReplayDir(dir);
+                File[] files = dir.listFiles((d, n) -> n.toLowerCase().endsWith(".json"));
+                JSONArray arr = new JSONArray();
+                if (files == null) return arr.toString();
+                java.util.Arrays.sort(files, (a, b) -> Long.compare(b.lastModified(), a.lastModified()));
+                for (int i = 0; i < files.length && i < 100; i++) {
+                    File f = files[i];
+                    JSONObject o = new JSONObject();
+                    o.put("name", f.getName());
+                    o.put("size", f.length());
+                    o.put("mtime", f.lastModified());
+                    o.put("path", f.getAbsolutePath());
+                    arr.put(o);
+                }
+                return arr.toString();
+            } catch (Exception e) {
+                return "[]";
+            }
+        }
+
+        @JavascriptInterface
+        public String readReplayArchive(String name) {
+            try {
+                File dir = replayDir();
+                File f = new File(dir, safeReplayName(name));
+                if (!f.getParentFile().equals(dir) || !f.exists()) return "ERR:不存在";
+                try (FileInputStream fis = new FileInputStream(f)) {
+                    ByteArrayOutputStream bos = new ByteArrayOutputStream();
+                    byte[] buf = new byte[8192];
+                    int n;
+                    while ((n = fis.read(buf)) > 0) bos.write(buf, 0, n);
+                    return bos.toString("UTF-8");
+                }
+            } catch (Exception e) {
+                return "ERR:" + e.getMessage();
+            }
+        }
+
+        @JavascriptInterface
+        public String deleteReplayArchive(String name) {
+            try {
+                File dir = replayDir();
+                File f = new File(dir, safeReplayName(name));
+                if (!f.getParentFile().equals(dir) || !f.exists()) return "ERR:不存在";
+                return f.delete() ? "OK" : "ERR:删除失败";
+            } catch (Exception e) {
+                return "ERR:" + e.getMessage();
+            }
+        }
+
+        @JavascriptInterface
+        public String replayArchiveDir() {
+            return replayDir().getAbsolutePath();
         }
 
         @JavascriptInterface

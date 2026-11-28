@@ -228,7 +228,7 @@
         <h3>关于</h3>
         <div class="about-row">
           <span>一杆清台</span>
-          <button type="button" id="versionTap" title="连续点击 7 次开启开发者模式">v1.4.10</button>
+          <button type="button" id="versionTap" title="连续点击 7 次开启开发者模式">v1.4.11</button>
           <span id="devState">开发者模式未开启</span>
         </div>
         <button type="button" id="devOpenTerm" class="ghost dev-open" hidden>打开 $shell</button>
@@ -324,6 +324,28 @@
   </div>
 </div>
 
+<!-- 导出选项 -->
+<div class="overlay" id="exportModal">
+  <div class="modal export-modal">
+    <div class="modal-head">
+      <div><div class="eyebrow">EXPORT</div><h2>导出回放</h2></div>
+      <button class="x" data-close="exportModal">✕</button>
+    </div>
+    <div class="export-scroll">
+      <p class="lan-lead">对局过程必选，其余按需导出。</p>
+      <label class="export-check"><input type="checkbox" checked disabled><span><b>对局过程</b><small>球局、击球、比分、胜负</small></span></label>
+      <label class="export-check"><input type="checkbox" id="exportSandbox" checked><span><b>模型沙箱</b><small>沙箱推演和桌台片段</small></span></label>
+      <label class="export-check"><input type="checkbox" id="exportThinking" checked><span><b>模型思考</b><small>模型返回的 reasoning / thinking 片段</small></span></label>
+      <label class="export-check"><input type="checkbox" id="exportApi" checked><span><b>模型调用详情</b><small>请求、响应、输出、token 用量；不含 API Key</small></span></label>
+      <label class="export-check"><input type="checkbox" id="exportFrames" checked><span><b>逐帧球位</b><small>关闭后文件更小，但回放不能逐帧移动</small></span></label>
+    </div>
+    <div class="modal-actions">
+      <button class="ghost" data-close="exportModal">取消</button>
+      <button class="primary" id="exportGo">导出 JSON</button>
+    </div>
+  </div>
+</div>
+
 <!-- 开发者终端 -->
 <div class="overlay" id="terminalModal">
   <div class="modal terminal">
@@ -370,6 +392,19 @@
     <button class="x replay-x" id="replayClose">✕</button>
   </div>
   <div class="replay-transparent"></div>
+  <div class="replay-think-prompt" id="replayThinkPrompt" hidden>
+    <b>检测到模型思考片段</b>
+    <p id="replayThinkPromptText">是否在空白处显示？</p>
+    <div>
+      <button id="replayThinkShow">显示思考</button>
+      <button id="replayThinkTranslate" hidden>先翻译思考片段</button>
+      <button id="replayThinkHide">不显示</button>
+    </div>
+  </div>
+  <div class="replay-think-panel" id="replayThinkPanel" hidden>
+    <div class="rtp-head"><b id="replayThinkTitle">模型思考</b><span id="replayThinkMeta"></span><button id="replayThinkClose">✕</button></div>
+    <div class="rtp-body" id="replayThinkBody"></div>
+  </div>
   <div class="replay-panel">
     <div class="replay-controls">
       <button id="replayPrev">◀</button>

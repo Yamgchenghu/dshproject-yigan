@@ -186,6 +186,9 @@ let REPLAY_LIVE = null;
 let REPLAY_STATE = null;
 let REPLAY_ANIM = 0;
 let REPLAY_TINT = null;
+let REPLAY_THINK_MODE = null;
+let REPLAY_THINK_CACHE = new Map();
+let REPLAY_THINK_BUSY = false;
 const SANDBOX_TINTS = [
   { name: '蓝', color: '#2f74d0' },
   { name: '橙', color: '#e08a2e' },
@@ -2252,7 +2255,80 @@ async function httpGet(url, headers = {}) {
   } finally { clearTimeout(timer); }
 }
 
-async function callLLM(messages, maxTokens = 500, profile = null, thinkLevel = null) {
+function extractReasoning(data, protocol) {
+  if (!data || typeof data !== 'object') return '';
+  const out = [];
+  const push = (v) => {
+    if (!v) return;
+    const s = typeof v === 'string' ? v : (v.text || v.thinking || v.summary || v.content || '');
+    if (s) out.push(String(s));
+  };
+  if (protocol === 'anthropic') {
+    for (const b of (data.content || [])) {
+      if (b.type === 'thinking') push(b.thinking || b.text);
+      else if (b.type === 'redacted_thinking') out.push('[redacted thinking]');
+    }
+  }
+  const msg = data.choices?.[0]?.message || {};
+  push(msg.reasoning_content); push(msg.reasoning); push(msg.analysis);
+  if (Array.isArray(msg.reasoning_details)) msg.reasoning_details.forEach(push);
+  if (Array.isArray(msg.content)) {
+    for (const c of msg.content) {
+      if (c && (c.type === 'thinking' || c.type === 'reasoning' || c.type === 'summary')) push(c);
+    }
+  }
+  for (const cand of (data.candidates || [])) {
+    for (const part of (cand.content?.parts || [])) {
+      if (part && (part.thought || part.type === 'thinking')) push(part);
+    }
+  }
+  if (Array.isArray(data.output)) {
+    for (const item of data.output) {
+      if (item && (item.type === 'reasoning' || item.type === 'thinking')) {
+        if (Array.isArray(item.summary)) item.summary.forEach(push);
+        push(item);
+      }
+    }
+  }
+  return out.join('\n\n').trim().slice(0, 20000);
+}
+
+function recordApiCall(meta, cfg, bodyObj, attempt, started, res, data, text, error) {
+  if (!meta || !RECORDER || RECORDER.finalized) return;
+  if (!Array.isArray(RECORDER.apiCalls)) RECORDER.apiCalls = [];
+  let responseText = '';
+  try { responseText = String(res && res.text || '').slice(0, 80000); } catch (e) {}
+  let request = null;
+  try { request = JSON.parse(JSON.stringify(bodyObj)); } catch (e) { request = { error: 'body not serializable' }; }
+  const reasoning = data ? extractReasoning(data, cfg.protocol) : '';
+  const call = {
+    id: 'api' + (RECORDER.apiCalls.length + 1) + '-' + Date.now().toString(36),
+    at: new Date().toISOString(),
+    player: meta.player,
+    seat: meta.seat,
+    shotIndex: meta.shotIndex,
+    round: meta.round,
+    call: meta.call,
+    attempt,
+    provider: cfg.provider,
+    profile: meta.profileName || null,
+    model: cfg.model,
+    protocol: cfg.protocol,
+    thinkLevel: meta.thinkLevel || null,
+    sandbox: !!meta.sandbox,
+    durationMs: Date.now() - started,
+    status: res ? res.status : -1,
+    request,
+    responseText,
+    reasoning,
+    output: String(text || '').slice(0, 8000),
+    usage: data && data.usage ? data.usage : null,
+    error: error ? String(error).slice(0, 2000) : '',
+  };
+  RECORDER.apiCalls.push(call);
+}
+
+async function callLLM(messages, maxTokens = 500, profile = null, thinkLevel = null, traceMeta = null) {
   const cfg = apiConfig(profile);
   if (!cfg.key) throw new Error('请先在设置中填写 API Key');
   if (!cfg.model) throw new Error('请填写模型名称');
@@ -2309,9 +2385,18 @@ async function callLLM(messages, maxTokens = 500, profile = null, thinkLevel = n
     bodyObj = b;
     body = JSON.stringify(b);
   }
-  let res = await httpPost(url, headers, body);
+  let attempt = 1;
+  let started = Date.now();
+  let res;
+  try {
+    res = await httpPost(url, headers, body);
+  } catch (e) {
+    recordApiCall(traceMeta, cfg, bodyObj, attempt, started, null, null, '', e && e.message ? e.message : e);
+    throw e;
+  }
   if ((res.status === 400 || res.status === 422) && (bodyObj.reasoning_effort || bodyObj.thinking || bodyObj.output_config)) {
     // Some OpenAI-compatible endpoints reject reasoning fields; keep the shot usable.
+    recordApiCall(traceMeta, cfg, bodyObj, attempt, started, res, null, '', 'HTTP ' + res.status + '：思考参数被拒绝，已重试');
     delete bodyObj.reasoning_effort;
     delete bodyObj.thinking;
     delete bodyObj.output_config;
@@ -2320,7 +2405,14 @@ async function callLLM(messages, maxTokens = 500, profile = null, thinkLevel = n
       bodyObj.temperature = 0.2;
     }
     body = JSON.stringify(bodyObj);
-    res = await httpPost(url, headers, body);
+    attempt = 2;
+    started = Date.now();
+    try {
+      res = await httpPost(url, headers, body);
+    } catch (e) {
+      recordApiCall(traceMeta, cfg, bodyObj, attempt, started, null, null, '', e && e.message ? e.message : e);
+      throw e;
+    }
   }
   if (res.status < 200 || res.status >= 300) {
     let msg = res.text || '';
@@ -2328,11 +2420,16 @@ async function callLLM(messages, maxTokens = 500, profile = null, thinkLevel = n
       const j = JSON.parse(res.text);
       msg = j.error?.message || j.message || msg;
     } catch (e) { /* ignore */ }
-    throw new Error(`HTTP ${res.status}：${String(msg).slice(0, 160)}`);
+    const err = `HTTP ${res.status}：${String(msg).slice(0, 160)}`;
+    recordApiCall(traceMeta, cfg, bodyObj, attempt, started, res, null, '', err);
+    throw new Error(err);
   }
   let data;
   try { data = JSON.parse(res.text.replace(/^\uFEFF/, '')); }
-  catch (e) { throw new Error('模型返回的不是 JSON'); }
+  catch (e) {
+    recordApiCall(traceMeta, cfg, bodyObj, attempt, started, res, null, '', '模型返回的不是 JSON');
+    throw new Error('模型返回的不是 JSON');
+  }
   let text = '';
   if (cfg.protocol === 'anthropic') {
     text = (data.content || []).map((c) => c.text || '').join('');
@@ -2343,7 +2440,11 @@ async function callLLM(messages, maxTokens = 500, profile = null, thinkLevel = n
     if (!text && msg.reasoning_content) text = msg.reasoning_content;
     if (!text && data.choices?.[0]?.text) text = data.choices[0].text;
   }
-  if (!text) throw new Error('模型没有返回内容');
+  if (!text) {
+    recordApiCall(traceMeta, cfg, bodyObj, attempt, started, res, data, '', '模型没有返回内容');
+    throw new Error('模型没有返回内容');
+  }
+  recordApiCall(traceMeta, cfg, bodyObj, attempt, started, res, data, text, '');
   return text;
 }
 
@@ -2533,10 +2634,20 @@ async function askModel(cands, simulations = [], round = 0, limit = 0, sandbox =
   if (lastFb && lastFb.mustJson) user += '上一次回复不是合法 JSON。这次必须只输出一个 JSON 对象，第一个字符必须是 {，最后一个字符是 }，不要解释。\n';
   user += `这是第 ${round + 1} 次判断。沙箱已用 ${sandbox ? sandbox.used : 0}/${limit}，剩余 ${sandbox ? sandbox.remaining : limit} 次。\n`;
   user += `请返回 {"angle":角度,"power":力度,"try":true|false} 或 {"id":"候选号","power":力度,"try":true|false}。try=false 直接执行，try=true 请求沙箱推演。只输出 JSON。`;
+  const traceMeta = {
+    player: G ? G.current : null,
+    seat: G ? seatName(currentSeat() || {}, G.current) : null,
+    shotIndex: RECORDER && !RECORDER.finalized ? RECORDER.shots.length : null,
+    round,
+    call: round + 1,
+    thinkLevel,
+    profileName: profile ? (profile.name || profile.id) : (activeAiProfile() ? activeAiProfile().name : null),
+    sandbox: !!sandbox,
+  };
   const raw = await callLLM([
     { role: 'system', content: SYSTEM_PROMPT },
     { role: 'user', content: user },
-  ], 1200, profile, thinkLevel);
+  ], 1200, profile, thinkLevel, traceMeta);
   try { return parseModelChoice(raw); }
   catch (e) { e.rawText = raw; throw e; }
 }
@@ -4027,6 +4138,7 @@ function startReplayRecording(mode, opponent) {
     shots: [],
     pendingAi: [],
     pendingSandbox: [],
+    apiCalls: [],
     currentShot: null,
     completed: false,
     winner: null,
@@ -4145,8 +4257,81 @@ function finalizeReplay(winner = null) {
   RECORDER.finalized = true;
   if (RECORDER.shots.length && !REPLAYS.includes(RECORDER)) {
     REPLAYS.push(RECORDER);
-    if (REPLAYS.length > 8) REPLAYS.shift();
+    if (REPLAYS.length > 30) REPLAYS.shift();
+    archiveReplay(RECORDER);
   }
+  updateReplayUI();
+}
+
+const REPLAY_RETENTION_DAYS = 30;
+let REPLAY_ARCHIVE_DIR = '';
+
+function replayArchiveStamp(replay) {
+  const d = new Date(replay.createdAt || Date.now());
+  return `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}-${String(d.getHours()).padStart(2, '0')}${String(d.getMinutes()).padStart(2, '0')}${String(d.getSeconds()).padStart(2, '0')}`;
+}
+
+function archiveReplay(replay) {
+  if (!replay || !replay.shots || !replay.shots.length) return;
+  if (replay.archiveName) return;
+  const name = `yigan-replay-${replayArchiveStamp(replay)}-${Math.random().toString(36).slice(2, 6)}.json`;
+  replay.archiveName = name;
+  replay.savedAt = new Date().toISOString();
+  const json = JSON.stringify(replay);
+  try {
+    if (window.Android && typeof window.Android.saveReplayArchive === 'function') {
+      const res = window.Android.saveReplayArchive(name, json);
+      if (res && res.startsWith('ERR')) { replay.archiveName = ''; return; }
+      REPLAY_ARCHIVE_DIR = res ? res.substring(0, res.lastIndexOf('/')) : '';
+    } else {
+      const key = 'yigan_replay_archives_v1';
+      const list = JSON.parse(localStorage.getItem(key) || '[]');
+      list.push({ name, createdAt: replay.createdAt, json });
+      const cutoff = Date.now() - REPLAY_RETENTION_DAYS * 86400000;
+      const fresh = list.filter((x) => new Date(x.createdAt).getTime() >= cutoff).slice(-30);
+      localStorage.setItem(key, JSON.stringify(fresh));
+    }
+  } catch (e) { /* archive failure must not break the game */ }
+}
+
+function loadReplayArchives() {
+  const loaded = [];
+  try {
+    if (window.Android && typeof window.Android.listReplayArchives === 'function') {
+      const raw = window.Android.listReplayArchives();
+      const arr = JSON.parse(raw || '[]');
+      for (const item of arr) {
+        try {
+          const text = window.Android.readReplayArchive(item.name);
+          if (!text || text.startsWith('ERR')) continue;
+          const r = JSON.parse(text);
+          r.archiveName = item.name;
+          if (r.shots && r.shots.length) loaded.push(r);
+        } catch (e) { /* skip corrupt */ }
+      }
+      REPLAY_ARCHIVE_DIR = window.Android.replayArchiveDir ? window.Android.replayArchiveDir() : '';
+    } else {
+      const list = JSON.parse(localStorage.getItem('yigan_replay_archives_v1') || '[]');
+      for (const item of list) {
+        try {
+          const r = JSON.parse(item.json);
+          r.archiveName = item.name;
+          if (r.shots && r.shots.length) loaded.push(r);
+        } catch (e) {}
+      }
+    }
+  } catch (e) { /* ignore */ }
+  const cutoff = Date.now() - REPLAY_RETENTION_DAYS * 86400000;
+  const seen = new Set(REPLAYS.map((r) => r.archiveName || r.createdAt));
+  for (const r of loaded) {
+    if (new Date(r.createdAt).getTime() < cutoff) continue;
+    const key = r.archiveName || r.createdAt;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    REPLAYS.push(r);
+  }
+  REPLAYS.sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt));
+  if (REPLAYS.length > 30) REPLAYS.splice(0, REPLAYS.length - 30);
   updateReplayUI();
 }
 
@@ -4180,6 +4365,105 @@ function buildReplaySegments(replay, mode) {
     segs.push({ type: 'shot', shotIndex: i, shot });
   }
   return segs;
+}
+
+function replayAllApiCalls(replay) {
+  const calls = [];
+  if (Array.isArray(replay.apiCalls)) calls.push(...replay.apiCalls);
+  for (const shot of (replay.shots || [])) {
+    if (Array.isArray(shot.apiCalls)) calls.push(...shot.apiCalls);
+  }
+  return calls;
+}
+
+function replayCallsForShot(replay, index) {
+  return replayAllApiCalls(replay).filter((c) => Number(c.shotIndex) === Number(index) && c.reasoning);
+}
+
+function replayThinkingEnglish(replay) {
+  const text = replayAllApiCalls(replay).map((c) => c.reasoning || '').join('\n');
+  const han = (text.match(/[\u4e00-\u9fff]/g) || []).length;
+  const latin = (text.match(/[A-Za-z]/g) || []).length;
+  return latin > 80 && latin > han * 4;
+}
+
+function hideReplayThinkUI() {
+  const p = $('#replayThinkPrompt'); if (p) p.hidden = true;
+  const panel = $('#replayThinkPanel'); if (panel) panel.hidden = true;
+}
+
+function beginReplayThinking(replay) {
+  REPLAY_THINK_MODE = null;
+  REPLAY_THINK_BUSY = false;
+  REPLAY_THINK_CACHE = new Map();
+  const calls = replayAllApiCalls(replay).filter((c) => c.reasoning);
+  if (!calls.length) { hideReplayThinkUI(); return; }
+  const prompt = $('#replayThinkPrompt');
+  const text = $('#replayThinkPromptText');
+  if (!prompt) return;
+  if (text) text.textContent = `本回放有 ${calls.length} 条模型思考片段，是否在空白处显示？`;
+  const tr = $('#replayThinkTranslate');
+  if (tr) tr.hidden = !replayThinkingEnglish(replay);
+  prompt.hidden = false;
+  const panel = $('#replayThinkPanel'); if (panel) panel.hidden = true;
+}
+
+function setReplayThinkMode(mode) {
+  REPLAY_THINK_MODE = mode;
+  const prompt = $('#replayThinkPrompt'); if (prompt) prompt.hidden = true;
+  if (mode === 'hide') {
+    const panel = $('#replayThinkPanel'); if (panel) panel.hidden = true;
+    return;
+  }
+  renderReplayThinking();
+}
+
+async function translateReplayText(call) {
+  if (REPLAY_THINK_CACHE.has(call.id)) return REPLAY_THINK_CACHE.get(call.id);
+  const profile = activeAiProfile();
+  if (!profile || !profile.apiKey) throw new Error('未配置 API，无法翻译');
+  const src = String(call.reasoning || '').slice(0, 6000);
+  const raw = await callLLM([
+    { role: 'system', content: '把下面的模型思考片段翻译成简体中文，保留代码、JSON、数字和专有名词，只输出译文。' },
+    { role: 'user', content: src },
+  ], 1600, profile, null, null);
+  const out = String(raw || '').trim();
+  REPLAY_THINK_CACHE.set(call.id, out);
+  return out;
+}
+
+async function renderReplayThinking() {
+  if (!REPLAY_STATE) return;
+  const panel = $('#replayThinkPanel');
+  if (!panel) return;
+  if (!REPLAY_THINK_MODE || REPLAY_THINK_MODE === 'hide' || REPLAY_STATE.index < 0) { panel.hidden = true; return; }
+  const calls = replayCallsForShot(REPLAY_STATE.replay, REPLAY_STATE.index);
+  if (!calls.length) { panel.hidden = true; return; }
+  panel.hidden = false;
+  $('#replayThinkTitle').textContent = `模型思考 · 第 ${REPLAY_STATE.index + 1} 杆`;
+  $('#replayThinkMeta').textContent = `${calls.length} 条 · ${REPLAY_THINK_MODE === 'translate' ? '中文翻译' : '原始片段'}`;
+  const body = $('#replayThinkBody');
+  if (REPLAY_THINK_MODE === 'translate') {
+    body.textContent = '翻译中…';
+    if (REPLAY_THINK_BUSY) return;
+    REPLAY_THINK_BUSY = true;
+    try {
+      for (const call of calls) await translateReplayText(call);
+    } catch (e) {
+      REPLAY_THINK_BUSY = false;
+      body.textContent = '翻译失败：' + (e && e.message ? e.message : e);
+      showToast('思考翻译失败，已保留原文', true);
+      REPLAY_THINK_MODE = 'show';
+      renderReplayThinking();
+      return;
+    }
+    REPLAY_THINK_BUSY = false;
+  }
+  body.innerHTML = calls.map((call) => {
+    const text = REPLAY_THINK_MODE === 'translate' ? (REPLAY_THINK_CACHE.get(call.id) || '（翻译为空）') : (call.reasoning || '');
+    const meta = [call.model, call.thinkLevel, call.call ? '第' + call.call + '次调用' : ''].filter(Boolean).join(' · ');
+    return `<div class="rtp-call"><b>${esc(meta || 'API 思考')}</b>${esc(text)}</div>`;
+  }).join('');
 }
 
 function openReplay() {
@@ -4232,6 +4516,8 @@ function closeReplay() {
   REPLAY_LIVE = null;
   REPLAY_STATE = null;
   REPLAY_TINT = null;
+  hideReplayThinkUI();
+  REPLAY_THINK_MODE = null;
   tableCache = null;
   updateHUD();
   updateCueDock();
@@ -4254,6 +4540,7 @@ function replayLoad(replay) {
   REPLAY_TINT = null;
   replayShowShot(-1, false);
   replayUpdateControls();
+  beginReplayThinking(replay);
 }
 
 function replayGameFromSnapshot(snap) {
@@ -4352,6 +4639,7 @@ function replayShowShot(i, animate, done) {
   $('#replayCounter').textContent = `${i < 0 ? 0 : i + 1} / ${segs.length}`;
   replayRenderInfo();
   replayRenderTrace();
+  renderReplayThinking();
   replayUpdateControls();
   if (i < 0) {
     REPLAY_TINT = null;
@@ -4560,13 +4848,67 @@ function replayRenderTrace() {
   }
 }
 
+function openExportModal() {
+  if (!REPLAY_STATE) { showToast('没有可导出的回放', true); return; }
+  openModal('exportModal');
+}
+
+function buildExportPayload(replay, opts) {
+  const out = JSON.parse(JSON.stringify(replay));
+  const shots = out.shots || [];
+  if (!opts.sandbox) {
+    for (const shot of shots) delete shot.sandbox;
+    delete out.pendingSandbox;
+  }
+  if (!opts.frames) {
+    for (const shot of shots) {
+      delete shot.frames;
+      for (const sb of (shot.sandbox || [])) {
+        if (sb.result) delete sb.result.frames;
+      }
+    }
+  }
+  const calls = Array.isArray(out.apiCalls) ? out.apiCalls : [];
+  if (!opts.api && !opts.thinking) {
+    delete out.apiCalls;
+  } else {
+    for (const c of calls) {
+      if (!opts.thinking) { delete c.reasoning; }
+      if (!opts.api) {
+        delete c.request;
+        delete c.responseText;
+        delete c.output;
+        delete c.usage;
+        delete c.status;
+        delete c.attempt;
+      }
+    }
+    out.apiCalls = calls;
+  }
+  out.exportOptions = {
+    match: true,
+    sandbox: !!opts.sandbox,
+    thinking: !!opts.thinking,
+    api: !!opts.api,
+    frames: !!opts.frames,
+    exportedAt: new Date().toISOString(),
+  };
+  return out;
+}
+
 function exportReplay() {
   if (!REPLAY_STATE) return;
   const replay = REPLAY_STATE.replay;
-  const json = JSON.stringify(replay, null, 2);
+  const opts = {
+    sandbox: !!($('#exportSandbox') && $('#exportSandbox').checked),
+    thinking: !!($('#exportThinking') && $('#exportThinking').checked),
+    api: !!($('#exportApi') && $('#exportApi').checked),
+    frames: !!($('#exportFrames') && $('#exportFrames').checked),
+  };
+  const json = JSON.stringify(buildExportPayload(replay, opts), null, 2);
   const d = new Date(replay.createdAt);
   const stamp = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}-${String(d.getHours()).padStart(2, '0')}${String(d.getMinutes()).padStart(2, '0')}`;
-  const name = `yigan-replay-${stamp}.json`;
+  const name = `yigan-replay-${stamp}-export.json`;
   if (window.Android && typeof window.Android.saveReplay === 'function') {
     try {
       const res = window.Android.saveReplay(name, json);
@@ -4591,6 +4933,7 @@ function exportReplay() {
   }
 }
 
+
 function bindReplay() {
   $('#menuReplay').addEventListener('click', openReplay);
   $('#replayClose').addEventListener('click', closeReplay);
@@ -4610,7 +4953,12 @@ function bindReplay() {
     const r = REPLAY_STATE.list[idx];
     if (r) { REPLAY_STATE.playing = false; replayStopAnim(); replayLoad(r); }
   });
-  $('#replayExport').addEventListener('click', exportReplay);
+  $('#replayExport').addEventListener('click', openExportModal);
+  $('#exportGo').addEventListener('click', () => { exportReplay(); closeModal('exportModal'); });
+  $('#replayThinkShow').addEventListener('click', () => setReplayThinkMode('show'));
+  $('#replayThinkHide').addEventListener('click', () => setReplayThinkMode('hide'));
+  $('#replayThinkTranslate').addEventListener('click', () => setReplayThinkMode('translate'));
+  $('#replayThinkClose').addEventListener('click', () => setReplayThinkMode('hide'));
   $('#overReplay').addEventListener('click', () => {
     $('#overModal').classList.remove('show');
     openReplay();
@@ -4621,7 +4969,7 @@ function bindReplay() {
    开发者终端 $shell / #root
    仅游戏内控制台，不涉及 Android 系统权限。
    ============================================================ */
-const APP_VERSION = '1.4.10';
+const APP_VERSION = '1.4.11';
 const ROOT_TOTP_SECRET = 'W7C2KZRUDJR5WZ7ZAO6O57OUIAQWJYCS';
 const ROOT_TOTP_PERIOD = 100; // seconds
 const ROOT_UNLOCK_MS = 30 * 60 * 1000;
@@ -6269,6 +6617,7 @@ function boot() {
   bindEvents();
   resizeCanvas();
   updateWelcome();
+  loadReplayArchives();
 
   // preview table behind the welcome card
   newGame({ mode: S.mode, opponent: S.opponent, silent: true, preview: true });
