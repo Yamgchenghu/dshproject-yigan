@@ -4120,6 +4120,7 @@ async function btFinishJoin() {
     clearTimeout(LAN.guestTimer);
     LAN.guestTimer = setTimeout(lanGuestPoll, 250);
     showToast('已通过蓝牙加入');
+    if (res.versionMismatch) showVersionWarning({ hostVersion: res.hostVersion, clientVersion: res.clientVersion || APP_VERSION, hostNetVersion: res.hostNetVersion, clientNetVersion: res.clientNetVersion });
   } catch (e) {
     showToast('蓝牙加入失败：' + (e && e.message ? e.message : e), true);
   } finally {
@@ -4259,11 +4260,22 @@ function lanPollHost() {
   }
 }
 
+function showVersionWarning(info) {
+  const el = $('#versionWarnText');
+  if (!el) return;
+  const hostV = info.hostVersion || '未知';
+  const clientV = info.clientVersion || '未上报';
+  el.textContent = `房主版本：${hostV}\n客户端版本：${clientV}\n\n版本不一致，可能出现兼容性问题；建议双方更新到同一版本。可以继续联机。`;
+  openModal('versionWarnModal');
+}
+
 function lanHandleHostRequest(body) {
   if (body.join) {
-    if (body.netVersion && body.netVersion !== LAN_NET_VERSION) {
-      return { ok: false, error: '客户端联机协议不一致，请两边更新到同一版本' };
-    }
+    const clientVersion = String(body.appVersion || '').trim();
+    const clientNetVersion = String(body.netVersion || '').trim();
+    const versionMismatch = (!!clientVersion && clientVersion !== APP_VERSION)
+      || (!!clientNetVersion && clientNetVersion !== LAN_NET_VERSION)
+      || !clientVersion;
     const name = String(body.name || '远程玩家').replace(/[<>]/g, '').slice(0, 12) || '远程玩家';
     LAN.guestName = name;
     LAN.connected = true;
@@ -4279,7 +4291,12 @@ function lanHandleHostRequest(body) {
     const snap = gameSnapshot();
     updateLanUI();
     showToast(`${name} 已加入房间`);
-    return { ok: true, player: 1, version: LAN.version, state: snap, events: [] };
+    if (versionMismatch) showVersionWarning({ hostVersion: APP_VERSION, clientVersion, hostNetVersion: LAN_NET_VERSION, clientNetVersion });
+    return {
+      ok: true, player: 1, version: LAN.version, state: snap, events: [],
+      versionMismatch, hostVersion: APP_VERSION, clientVersion,
+      hostNetVersion: LAN_NET_VERSION, clientNetVersion,
+    };
   }
 
   if (!G || !G.net || G.net.role !== 'host') return { ok: false, error: '房主尚未开始对局' };
@@ -4576,6 +4593,7 @@ async function lanJoin() {
     updateHUD();
     updateLanUI();
     showToast('已加入房间');
+    if (res.versionMismatch) showVersionWarning({ hostVersion: res.hostVersion, clientVersion: res.clientVersion || APP_VERSION, hostNetVersion: res.hostNetVersion, clientNetVersion: res.clientNetVersion });
     clearTimeout(LAN.guestTimer);
     LAN.guestTimer = setTimeout(lanGuestPoll, 250);
   } catch (e) {
@@ -6052,7 +6070,7 @@ function bindReplay() {
    开发者终端 $shell / #root
    仅游戏内控制台，不涉及 Android 系统权限。
    ============================================================ */
-const APP_VERSION = '1.4.36';
+const APP_VERSION = '1.4.37';
 const ROOT_TOTP_SECRET = 'W7C2KZRUDJR5WZ7ZAO6O57OUIAQWJYCS';
 const ROOT_TOTP_PERIOD = 100; // seconds
 const ROOT_UNLOCK_MS = 30 * 60 * 1000;
