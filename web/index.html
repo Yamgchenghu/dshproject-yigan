@@ -141,7 +141,7 @@
 
     <div class="welcome-actions">
       <button class="primary" id="startGame">开始对局</button>
-      <button class="ghost" id="welcomeLan">局域网</button>
+      <button class="ghost" id="welcomeLan">多人联机</button>
       <button class="ghost" id="welcomeReplay">回放</button>
       <button class="ghost" id="welcomeImport">导入</button>
       <button class="ghost" id="welcomeSettings">设置</button>
@@ -159,7 +159,7 @@
       <button id="menuNew"><span>↻</span><b>重新开局</b><small>当前比分将清空</small></button>
       <button id="menuSettings"><span>⚙</span><b>设置</b><small>模式、对手与 API</small></button>
       <button id="menuRules"><span>?</span><b>玩法说明</b><small>八球与斯诺克规则</small></button>
-      <button id="menuLan"><span>⇄</span><b>局域网联机</b><small>开服或加入房间</small></button>
+      <button id="menuLan"><span>⇄</span><b>多人联机</b><small>选择联机协议</small></button>
       <button id="menuReplay" hidden><span>▶</span><b>回放</b><small>最近的对局</small></button>
       <button id="menuTerm" hidden><span>$</span><b>开发者终端</b><small>$shell · #root</small></button>
       <button id="menuExit"><span>⏻</span><b>退出游戏</b><small>关闭 App</small></button>
@@ -240,7 +240,7 @@
         <h3>关于</h3>
         <div class="about-row">
           <span>一杆清台</span>
-          <button type="button" id="versionTap" title="连续点击 7 次开启开发者模式">v1.4.27</button>
+          <button type="button" id="versionTap" title="连续点击 7 次开启开发者模式">v1.4.28</button>
           <span id="devState">开发者模式未开启</span>
         </div>
         <button type="button" id="devOpenTerm" class="ghost dev-open" hidden>打开 $shell</button>
@@ -292,6 +292,21 @@
       <button class="ghost" id="overMenu">返回菜单</button>
       <button class="primary" id="overAgain">再来一局</button>
     </div>
+  </div>
+</div>
+
+<div class="overlay" id="protocolModal">
+  <div class="modal protocol-modal">
+    <div class="modal-head"><div><div class="eyebrow">MULTIPLAYER</div><h2>选择联机方式</h2></div><button class="x" data-close="protocolModal">✕</button></div>
+    <div class="protocol-list">
+      <button data-proto="cross"><b>跨端联机</b><small>APK / 网页，PeerJS 配对码；需要互联网信令</small></button>
+      <button data-proto="lan"><b>局域网</b><small>同一 Wi-Fi，主机 IP 直连</small></button>
+      <button data-proto="usbnet"><b>USB-C 网络共享</b><small>系统 USB 网卡 + 主机 IP</small></button>
+      <button data-proto="hotspot"><b>Wi-Fi 热点</b><small>无网环境，手机热点 + 主机 IP</small></button>
+      <button data-proto="usbdata" class="disabled"><b>USB-C 数据</b><small>接口已预留，尚未实现</small></button>
+      <button data-proto="bt" class="disabled"><b>蓝牙</b><small>后续原生通道</small></button>
+    </div>
+    <p class="protocol-note">HTML 版只能用跨端联机；USB/热点/蓝牙需要 APK。</p>
   </div>
 </div>
 
