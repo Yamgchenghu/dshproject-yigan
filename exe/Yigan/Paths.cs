@@ -64,7 +64,7 @@ public static class WebAssets
 
     public static string Prepare()
     {
-        var version = Program.AppVersion;
+        var version = Program.ExeVersion;
         var dir = Path.Combine(Path.GetTempPath(), "yigan-exe-web-" + version);
         try
         {

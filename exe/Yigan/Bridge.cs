@@ -44,7 +44,7 @@ public sealed class Bridge
     }
 
     // ---------- 基础信息 ----------
-    public string GetVersion() => Program.AppVersion;
+    public string GetVersion() => Program.ExeVersion;
     public string DataDir() => Paths.DataDir;
     public string LogText() { lock (_log) return _log.ToString(); }
     public string NetInfoJson(string proto) => NetInfo.AdaptersJson(proto ?? "");

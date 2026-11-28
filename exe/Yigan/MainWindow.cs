@@ -18,7 +18,7 @@ public partial class MainWindow : Window
 
     public MainWindow()
     {
-        Title = "一杆清台 EXE " + Program.AppVersion;
+        Title = "一杆清台 EXE " + Program.ExeVersion;
         Width = 1280;
         Height = 780;
         MinWidth = 900;

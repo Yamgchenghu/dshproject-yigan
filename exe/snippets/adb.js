@@ -1,6 +1,7 @@
-/* ---------------- ADB 隧道（EXE ↔ APK，走 USB 线） ----------------
-   EXE 侧 adb forward/reverse 把 127.0.0.1:8765 接到手机的 8765，
-   之后仍然走同一套 /sync HTTP 协议，因此与局域网互通逻辑完全一致。 */
+/* ---------------- ADB（USB）通道 ----------------
+   上游 1.4.38 的面板是给 APK 自建 ADB Host 用的（adbUsbStart/adbUsbStatus）。
+   EXE 没有 USB Host 能力，改用 adb forward/reverse 把 127.0.0.1:8765 接到手机，
+   之后依旧走同一套 /sync JSON，所以这里只覆盖这几个函数，其余保持上游不变。 */
 
 function adbBridge() {
   return !!(window.Android && typeof window.Android.usbTransportInit === 'function');
@@ -11,11 +12,11 @@ function adbStatusText() {
   try {
     st = JSON.parse((window.Android.usbTransportStatus && window.Android.usbTransportStatus()) || '{}');
   } catch (e) { /* ignore */ }
-  const found = st.adbFound ? '已找到 adb' : '未找到 adb.exe';
-  const devices = st.devices || 0;
-  const mode = st.mode ? ('模式：' + st.mode) : '';
+  const head = st.adbFound ? '已找到 adb' : '未找到 adb.exe';
+  const devices = (st.devices || 0) + ' 台设备';
+  const mode = st.mode ? ('模式 ' + st.mode) : '';
   const msg = st.message || st.hint || '';
-  return [found, '设备 ' + devices + ' 台', mode, msg].filter(Boolean).join(' · ');
+  return [head, devices, mode, msg].filter(Boolean).join(' · ');
 }
 
 function refreshAdbStatus() {
@@ -31,55 +32,53 @@ function openAdbModal() {
   refreshAdbStatus();
 }
 
-/* 作为客户端：手机开服 → adb forward → 连 127.0.0.1:8765 */
+/* 「本机作为 ADB Host」按钮在 EXE 下改为：开服并建立 adb reverse 隧道（手机连进来）。 */
+function adbStart() {
+  if (!adbBridge()) { showToast('ADB 隧道需要 EXE', true); return; }
+  LAN.web = false;
+  LAN.proto = 'adb';
+  const cb = $('#lanWebMode');
+  if (cb) { cb.checked = false; cb.disabled = false; }
+  const el = $('#adbStatus');
+  try {
+    if (!LAN.hostRunning) lanStartHost();
+    if (!LAN.hostRunning) { if (el) el.textContent = 'ADB：开服失败，无法建立反向隧道'; return; }
+    const r = JSON.parse(window.Android.usbTransportInit('host') || '{}');
+    refreshAdbStatus();
+    if (!r.ok) {
+      const why = r.message || r.error || 'adb reverse 失败';
+      if (el) el.textContent = 'ADB：' + why;
+      showToast(why, true);
+      return;
+    }
+    if (el) el.textContent = 'ADB：反向隧道已建立，手机连 127.0.0.1:' + LAN.port;
+    showToast('隧道已建立，手机连 127.0.0.1:' + LAN.port);
+  } catch (e) {
+    showToast('ADB 开服失败：' + (e && e.message ? e.message : e), true);
+  }
+}
+
+/* 「ADB 通了，加入 127.0.0.1:8765」：EXE 侧先 forward 到手机，再按上游逻辑加入。 */
 async function adbJoin() {
   if (!adbBridge()) { showToast('ADB 隧道需要 EXE', true); return; }
   LAN.web = false;
   LAN.proto = 'adb';
   const cb = $('#lanWebMode');
   if (cb) { cb.checked = false; cb.disabled = false; }
-  const st = $('#adbStatus');
+  const el = $('#adbStatus');
   try {
     const r = JSON.parse(window.Android.usbTransportInit('guest') || '{}');
     refreshAdbStatus();
     if (!r.ok) {
       const why = r.message || r.error || 'adb forward 失败';
-      if (st) st.textContent = 'ADB：' + why;
+      if (el) el.textContent = 'ADB：' + why;
       showToast(why, true);
       return;
     }
-    if (st) st.textContent = 'ADB：隧道已建立（127.0.0.1:8765）';
+    try { closeModal('adbModal'); } catch (e) { /* ignore */ }
     $('#lanJoinAddr').value = '127.0.0.1:8765';
-    closeModal('adbModal');
     await lanJoin();
   } catch (e) {
     showToast('ADB 加入失败：' + (e && e.message ? e.message : e), true);
-  }
-}
-
-/* 作为房主：EXE 开服 → adb reverse → 手机连 127.0.0.1:8765 */
-async function adbHost() {
-  if (!adbBridge()) { showToast('ADB 隧道需要 EXE', true); return; }
-  LAN.web = false;
-  LAN.proto = 'adb';
-  const cb = $('#lanWebMode');
-  if (cb) { cb.checked = false; cb.disabled = false; }
-  const st = $('#adbStatus');
-  try {
-    lanStartHost();
-    if (!LAN.hostRunning) { if (st) st.textContent = 'ADB：开服失败，无法建立隧道'; return; }
-    const r = JSON.parse(window.Android.usbTransportInit('host') || '{}');
-    refreshAdbStatus();
-    if (!r.ok) {
-      const why = r.message || r.error || 'adb reverse 失败';
-      if (st) st.textContent = 'ADB：' + why;
-      showToast(why, true);
-      return;
-    }
-    if (st) st.textContent = 'ADB：反向隧道已建立，请在手机上连接 127.0.0.1:' + LAN.port;
-    showToast('隧道已建立，手机连 127.0.0.1:' + LAN.port);
-    closeModal('adbModal');
-  } catch (e) {
-    showToast('ADB 开服失败：' + (e && e.message ? e.message : e), true);
   }
 }

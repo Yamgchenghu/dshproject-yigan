@@ -3813,6 +3813,118 @@ const LAN = {
 };
 
 const WEB_LAN = { peer: null, conn: null, requests: [], pending: new Map(), code: '', joined: false };
+window.__nativeAdbStatus = function (json) {
+  let st = {};
+  try { st = JSON.parse(json || '{}'); } catch (e) {}
+  const el = $('#adbStatus');
+  if (el) el.textContent = `状态：${st.state || 'idle'}\n${st.message || ''}`;
+  if (st.ok) showToast('ADB 已连接：可以加入 127.0.0.1:8765');
+};
+
+function adbBridge() {
+  return !!(window.Android && typeof window.Android.usbTransportInit === 'function');
+}
+
+function adbStatusText() {
+  let st = {};
+  try {
+    st = JSON.parse((window.Android.usbTransportStatus && window.Android.usbTransportStatus()) || '{}');
+  } catch (e) { /* ignore */ }
+  const head = st.adbFound ? '已找到 adb' : '未找到 adb.exe';
+  const devices = (st.devices || 0) + ' 台设备';
+  const mode = st.mode ? ('模式 ' + st.mode) : '';
+  const msg = st.message || st.hint || '';
+  return [head, devices, mode, msg].filter(Boolean).join(' · ');
+}
+
+function refreshAdbStatus() {
+  const el = $('#adbStatus');
+  if (!el) return;
+  if (!adbBridge()) { el.textContent = 'ADB 隧道仅在 EXE 内可用'; return; }
+  el.textContent = adbStatusText();
+}
+
+function openAdbModal() {
+  if (!adbBridge()) { showToast('ADB 隧道需要 EXE', true); return; }
+  openModal('adbModal');
+  refreshAdbStatus();
+}
+
+/* 「本机作为 ADB Host」按钮在 EXE 下改为：开服并建立 adb reverse 隧道（手机连进来）。 */
+function adbStart() {
+  if (!adbBridge()) { showToast('ADB 隧道需要 EXE', true); return; }
+  LAN.web = false;
+  LAN.proto = 'adb';
+  const cb = $('#lanWebMode');
+  if (cb) { cb.checked = false; cb.disabled = false; }
+  const el = $('#adbStatus');
+  try {
+    if (!LAN.hostRunning) lanStartHost();
+    if (!LAN.hostRunning) { if (el) el.textContent = 'ADB：开服失败，无法建立反向隧道'; return; }
+    const r = JSON.parse(window.Android.usbTransportInit('host') || '{}');
+    refreshAdbStatus();
+    if (!r.ok) {
+      const why = r.message || r.error || 'adb reverse 失败';
+      if (el) el.textContent = 'ADB：' + why;
+      showToast(why, true);
+      return;
+    }
+    if (el) el.textContent = 'ADB：反向隧道已建立，手机连 127.0.0.1:' + LAN.port;
+    showToast('隧道已建立，手机连 127.0.0.1:' + LAN.port);
+  } catch (e) {
+    showToast('ADB 开服失败：' + (e && e.message ? e.message : e), true);
+  }
+}
+
+/* 「ADB 通了，加入 127.0.0.1:8765」：EXE 侧先 forward 到手机，再按上游逻辑加入。 */
+async function adbJoin() {
+  if (!adbBridge()) { showToast('ADB 隧道需要 EXE', true); return; }
+  LAN.web = false;
+  LAN.proto = 'adb';
+  const cb = $('#lanWebMode');
+  if (cb) { cb.checked = false; cb.disabled = false; }
+  const el = $('#adbStatus');
+  try {
+    const r = JSON.parse(window.Android.usbTransportInit('guest') || '{}');
+    refreshAdbStatus();
+    if (!r.ok) {
+      const why = r.message || r.error || 'adb forward 失败';
+      if (el) el.textContent = 'ADB：' + why;
+      showToast(why, true);
+      return;
+    }
+    try { closeModal('adbModal'); } catch (e) { /* ignore */ }
+    $('#lanJoinAddr').value = '127.0.0.1:8765';
+    await lanJoin();
+  } catch (e) {
+    showToast('ADB 加入失败：' + (e && e.message ? e.message : e), true);
+  }
+}
+function openAdbModal() {
+  if (!window.Android || typeof window.Android.adbUsbStart !== 'function') { showToast('ADB Host 仅在 APK 内可用', true); return; }
+  openModal('adbModal');
+  try {
+    const st = JSON.parse(window.Android.adbUsbStatus());
+    const el = $('#adbStatus'); if (el) el.textContent = `状态：${st.state || 'idle'}\n${st.message || ''}`;
+  } catch (e) {}
+}
+
+function adbStart() {
+  if (!window.Android || typeof window.Android.adbUsbStart !== 'function') return;
+  try {
+    const r = JSON.parse(window.Android.adbUsbStart());
+    const el = $('#adbStatus'); if (el) el.textContent = `状态：${r.state || 'starting'}\n${r.message || ''}`;
+  } catch (e) { showToast('ADB 启动失败：' + e.message, true); }
+}
+
+async function adbJoin() {
+  try { closeModal('adbModal'); } catch (e) {}
+  const cb = $('#lanWebMode'); if (cb) { cb.checked = false; cb.disabled = false; }
+  LAN.web = false;
+  $('#lanJoinAddr').value = '127.0.0.1:8765';
+  await lanJoin();
+}
+
 window.__nativeHotspotResult = function (ok, ssid, pass, error) {
   const el = $('#localHotspotInfo');
   if (!el) return;
@@ -4177,92 +4289,7 @@ function updateLanUI() {
       badge.textContent = LAN.bt ? '蓝牙已加入' : (LAN.web ? `已加入 ${LAN.code}` : `已加入 ${LAN.hostUrl.replace('http://', '')}`);
     } else badge.hidden = true;
   }
-}/* ---------------- ADB 隧道（EXE ↔ APK，走 USB 线） ----------------
-   EXE 侧 adb forward/reverse 把 127.0.0.1:8765 接到手机的 8765，
-   之后仍然走同一套 /sync HTTP 协议，因此与局域网互通逻辑完全一致。 */
-
-function adbBridge() {
-  return !!(window.Android && typeof window.Android.usbTransportInit === 'function');
-}
-
-function adbStatusText() {
-  let st = {};
-  try {
-    st = JSON.parse((window.Android.usbTransportStatus && window.Android.usbTransportStatus()) || '{}');
-  } catch (e) { /* ignore */ }
-  const found = st.adbFound ? '已找到 adb' : '未找到 adb.exe';
-  const devices = st.devices || 0;
-  const mode = st.mode ? ('模式：' + st.mode) : '';
-  const msg = st.message || st.hint || '';
-  return [found, '设备 ' + devices + ' 台', mode, msg].filter(Boolean).join(' · ');
-}
-
-function refreshAdbStatus() {
-  const el = $('#adbStatus');
-  if (!el) return;
-  if (!adbBridge()) { el.textContent = 'ADB 隧道仅在 EXE 内可用'; return; }
-  el.textContent = adbStatusText();
-}
-
-function openAdbModal() {
-  if (!adbBridge()) { showToast('ADB 隧道需要 EXE', true); return; }
-  openModal('adbModal');
-  refreshAdbStatus();
-}
-
-/* 作为客户端：手机开服 → adb forward → 连 127.0.0.1:8765 */
-async function adbJoin() {
-  if (!adbBridge()) { showToast('ADB 隧道需要 EXE', true); return; }
-  LAN.web = false;
-  LAN.proto = 'adb';
-  const cb = $('#lanWebMode');
-  if (cb) { cb.checked = false; cb.disabled = false; }
-  const st = $('#adbStatus');
-  try {
-    const r = JSON.parse(window.Android.usbTransportInit('guest') || '{}');
-    refreshAdbStatus();
-    if (!r.ok) {
-      const why = r.message || r.error || 'adb forward 失败';
-      if (st) st.textContent = 'ADB：' + why;
-      showToast(why, true);
-      return;
-    }
-    if (st) st.textContent = 'ADB：隧道已建立（127.0.0.1:8765）';
-    $('#lanJoinAddr').value = '127.0.0.1:8765';
-    closeModal('adbModal');
-    await lanJoin();
-  } catch (e) {
-    showToast('ADB 加入失败：' + (e && e.message ? e.message : e), true);
-  }
-}
-
-/* 作为房主：EXE 开服 → adb reverse → 手机连 127.0.0.1:8765 */
-async function adbHost() {
-  if (!adbBridge()) { showToast('ADB 隧道需要 EXE', true); return; }
-  LAN.web = false;
-  LAN.proto = 'adb';
-  const cb = $('#lanWebMode');
-  if (cb) { cb.checked = false; cb.disabled = false; }
-  const st = $('#adbStatus');
-  try {
-    lanStartHost();
-    if (!LAN.hostRunning) { if (st) st.textContent = 'ADB：开服失败，无法建立隧道'; return; }
-    const r = JSON.parse(window.Android.usbTransportInit('host') || '{}');
-    refreshAdbStatus();
-    if (!r.ok) {
-      const why = r.message || r.error || 'adb reverse 失败';
-      if (st) st.textContent = 'ADB：' + why;
-      showToast(why, true);
-      return;
-    }
-    if (st) st.textContent = 'ADB：反向隧道已建立，请在手机上连接 127.0.0.1:' + LAN.port;
-    showToast('隧道已建立，手机连 127.0.0.1:' + LAN.port);
-    closeModal('adbModal');
-  } catch (e) {
-    showToast('ADB 开服失败：' + (e && e.message ? e.message : e), true);
-  }
-}
-function openBtModal() {
+}function openBtModal() {
   if (!btBridge()) { showToast('蓝牙联机仅在 APK 内可用', true); return; }
   const st = $('#btStatus');
   if (st) st.textContent = '未连接';
@@ -6313,7 +6340,7 @@ function bindReplay() {
    开发者终端 $shell / #root
    仅游戏内控制台，不涉及 Android 系统权限。
    ============================================================ */
-const APP_VERSION = '1.4.37';
+const APP_VERSION = '1.4.38';
 const ROOT_TOTP_SECRET = 'W7C2KZRUDJR5WZ7ZAO6O57OUIAQWJYCS';
 const ROOT_TOTP_PERIOD = 100; // seconds
 const ROOT_UNLOCK_MS = 30 * 60 * 1000;
@@ -7940,9 +7967,6 @@ function bindEvents() {
     if (b) lanSwitchTab(b.dataset.lanTab);
   });
   $$('#protocolModal [data-proto]').forEach((b) => b.addEventListener('click', () => chooseProtocol(b.dataset.proto)));
-  $('#adbHostBtn').addEventListener('click', adbHost);
-  $('#adbJoinBtn').addEventListener('click', adbJoin);
-  $('#adbRefresh').addEventListener('click', refreshAdbStatus);
   $('#lanHostBtn').addEventListener('click', () => lanStartHost());
   $('#lanWebHostBtn').addEventListener('click', () => lanStartHost());
   $('#lanWebMode').addEventListener('change', () => { if (!LAN.hostRunning && !LAN.role) { LAN.web = webLanEnabled(); updateLanUI(); } });
@@ -7953,6 +7977,8 @@ function bindEvents() {
   $('#lanJoinAddr').addEventListener('keydown', (e) => { if (e.key === 'Enter') lanJoin(); });
   $('#openUsbNet').addEventListener('click', () => { if (window.Android && window.Android.openNetworkSettings) window.Android.openNetworkSettings('usb'); else showToast('APK 版可直接打开系统设置'); });
   $('#openHotspot').addEventListener('click', () => { if (window.Android && window.Android.openNetworkSettings) window.Android.openNetworkSettings('wifi'); else showToast('APK 版可直接打开系统设置'); });
+  $('#adbConnectBtn').addEventListener('click', adbStart);
+  $('#adbJoinBtn').addEventListener('click', adbJoin);
   $('#btHostBtn').addEventListener('click', btHostStart);
   $('#btRefresh').addEventListener('click', refreshBtDevices);
   $('#btJoinBtn').addEventListener('click', btJoin);
@@ -8086,7 +8112,7 @@ window.__billiards = {
   CAPS, PROTOCOLS, PLATFORM, protocolSupported, protocolReason, adapterHint, exeAdapters, platformTag,
   openProtocolModal, chooseProtocol, updateLanUI, lanStartHost, lanJoin, lanLeave, EXE_NATIVE,
   httpPost, httpGet, lanPost, lanPollHost, lanHandleHostRequest, BT_LAN, btBridge, btPoll, btReply, btStop, discoverLanHost,
-  adbBridge, openAdbModal, refreshAdbStatus, adbJoin, adbHost,
+  adbBridge, openAdbModal, refreshAdbStatus, adbJoin, adbStart,
 };
 
 })();

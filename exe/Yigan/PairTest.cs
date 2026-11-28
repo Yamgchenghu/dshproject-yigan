@@ -25,7 +25,7 @@ public static class PairTest
             sb.Append(ok ? "[ OK ] " : "[FAIL] ").Append(name).Append("  ->  ").Append(detail).Append('\n');
         }
 
-        sb.Append("Yigan EXE pairtest ").Append(Program.AppVersion)
+        sb.Append("Yigan EXE pairtest ").Append(Program.ExeVersion)
           .Append("  ").Append(DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss")).Append('\n');
         sb.Append("----------------------------------------------\n");
 

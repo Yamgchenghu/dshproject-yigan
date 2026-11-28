@@ -301,6 +301,7 @@ public sealed class LanHost
         {
             WriteJson(client, stream, 200,
                 "{\"ok\":true,\"app\":\"yigan-exe\",\"version\":" + Json.Str(Program.AppVersion) +
+                ",\"exeVersion\":" + Json.Str(Program.ExeVersion) +
                 ",\"port\":" + _port + ",\"web\":true}");
             return;
         }

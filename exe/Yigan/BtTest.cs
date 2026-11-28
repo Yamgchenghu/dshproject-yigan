@@ -21,7 +21,7 @@ public static class BtTest
             sb.Append(ok ? "[ OK ] " : "[FAIL] ").Append(name).Append("  ->  ").Append(detail).Append('\n');
         }
 
-        sb.Append("Yigan EXE bttest ").Append(Program.AppVersion)
+        sb.Append("Yigan EXE bttest ").Append(Program.ExeVersion)
           .Append("  ").Append(DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss")).Append('\n');
         sb.Append("----------------------------------------------\n");
 

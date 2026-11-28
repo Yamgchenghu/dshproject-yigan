@@ -57,23 +57,25 @@ if (protoSplit < 0) throw new Error('protocol.js 缺少 chooseProtocol');
 game = replaceFunction(game, 'function openProtocolModal() {', protoSrc.slice(0, protoSplit).replace(/\r\n+$/, '') + '\r\n');
 game = replaceFunction(game, 'function chooseProtocol(p) {', protoSrc.slice(protoSplit).replace(/\n+$/, '\n'));
 
-/* ---------- 2b. ADB 隧道面板 ---------- */
-if (!game.includes('function adbJoin() {')) {
-  game = game.replace('function openBtModal() {', snippet('adb.js') + '\nfunction openBtModal() {');
+/* ---------- 2b. ADB 隧道（覆盖上游 APK 版实现，改用 adb forward/reverse） ---------- */
+const adbSrc = snippet('adb.js');
+const adbSplit = adbSrc.indexOf('function adbBridge() {');
+if (adbSplit < 0) throw new Error('adb.js 缺少 adbBridge');
+const adbBody = adbSrc.slice(adbSplit);
+const adbNames = ['function openAdbModal() {', 'function adbStart() {', 'async function adbJoin() {'];
+for (const name of adbNames) {
+  if (!game.includes(name)) throw new Error('未找到上游 adb 函数：' + name);
+}
+// 一次性替换整段：从 adbBridge 起，到 adbJoin 结束，再拼上 refreshAdbStatus
+const adbStartIdx = game.indexOf('function adbBridge() {');
+if (adbStartIdx < 0) {
+  // 上游没有 adbBridge（1.4.37 及以前），直接插在 openAdbModal 之前
+  game = game.replace('function openAdbModal() {', adbBody + '\nfunction openAdbModal() {');
+} else {
+  const { end } = findBlock(game, 'async function adbJoin() {');
+  game = game.slice(0, adbStartIdx) + adbBody + game.slice(end);
 }
 
-/* ---------- 2c. ADB 按钮绑定 ---------- */
-if (!game.includes("adbHostBtn').addEventListener")) {
-  const bindNeedle = "  $('#lanHostBtn').addEventListener('click', () => lanStartHost());";
-  if (!game.includes(bindNeedle)) throw new Error('未找到 lanHostBtn 绑定锚点');
-  const bindAdd = [
-    "  $('#adbHostBtn').addEventListener('click', adbHost);",
-    "  $('#adbJoinBtn').addEventListener('click', adbJoin);",
-    "  $('#adbRefresh').addEventListener('click', refreshAdbStatus);",
-    bindNeedle,
-  ].join('\n');
-  game = game.replace(bindNeedle, bindAdd);
-}
 
 /* ---------- 3. 联机面板刷新 ---------- */
 game = replaceFunction(game, 'function updateLanUI() {', snippet('updateLanUI.js'));
@@ -91,7 +93,7 @@ const exportBlock = [
   '  CAPS, PROTOCOLS, PLATFORM, protocolSupported, protocolReason, adapterHint, exeAdapters, platformTag,',
   '  openProtocolModal, chooseProtocol, updateLanUI, lanStartHost, lanJoin, lanLeave, EXE_NATIVE,',
   '  httpPost, httpGet, lanPost, lanPollHost, lanHandleHostRequest, BT_LAN, btBridge, btPoll, btReply, btStop, discoverLanHost,',
-  '  adbBridge, openAdbModal, refreshAdbStatus, adbJoin, adbHost,',
+  '  adbBridge, openAdbModal, refreshAdbStatus, adbJoin, adbStart,',
 ].join('\r\n');
 // 先移除旧导出块，保证幂等
 game = game.replace(/\r?\n  CAPS, PROTOCOLS, PLATFORM[\s\S]*?\n\};/g, '\n};');
