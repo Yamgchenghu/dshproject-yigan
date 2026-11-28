@@ -229,7 +229,7 @@
         <h3>关于</h3>
         <div class="about-row">
           <span>一杆清台</span>
-          <button type="button" id="versionTap" title="连续点击 7 次开启开发者模式">v1.4.16</button>
+          <button type="button" id="versionTap" title="连续点击 7 次开启开发者模式">v1.4.18</button>
           <span id="devState">开发者模式未开启</span>
         </div>
         <button type="button" id="devOpenTerm" class="ghost dev-open" hidden>打开 $shell</button>
@@ -398,6 +398,7 @@
   <div class="replay-think-prompt" id="replayThinkPrompt" hidden>
     <b>检测到模型思考片段</b>
     <p id="replayThinkPromptText">是否在空白处显示？</p>
+    <label class="rtp-model"><span>翻译模型</span><select id="replayThinkModel"></select></label>
     <div>
       <button id="replayThinkShow">显示思考</button>
       <button id="replayThinkTranslate" hidden>先翻译思考片段</button>

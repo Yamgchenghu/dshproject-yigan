@@ -94,6 +94,7 @@ const DEFAULT_SETTINGS = {
   modelCache: {},
   aiProfiles: [],
   activeAiId: 'ai1',
+  translateAiId: null,
   seats: null,
 };
 
@@ -126,10 +127,11 @@ function loadSettings() {
     baseUrl: p.baseUrl || '', model: p.model || '', apiKey: p.apiKey || '',
   }));
   if (!s.aiProfiles.some((p) => p.id === s.activeAiId)) s.activeAiId = s.aiProfiles[0].id;
+  if (!s.translateAiId || !s.aiProfiles.some((p) => p.id === s.translateAiId)) s.translateAiId = s.activeAiId;
   if (!Array.isArray(s.seats) || s.seats.length !== 2) {
     const diff = s.difficulty || 'normal';
     if (s.opponent === 'human') s.seats = [{ type: 'human', difficulty: diff, thinkLevel: 'none' }, { type: 'human', difficulty: diff, thinkLevel: 'none' }];
-    else if (s.opponent === 'api') s.seats = [{ type: 'human', difficulty: diff, thinkLevel: 'none' }, { type: 'ai', aiId: s.activeAiId, difficulty: diff, thinkLevel: 'high' }];
+    else if (s.opponent === 'api') s.seats = [{ type: 'human', difficulty: diff, thinkLevel: 'none' }, { type: 'ai', aiId: s.activeAiId, difficulty: diff, thinkLevel: 'low' }];
     else if (s.opponent === 'lan') s.seats = [{ type: 'human', difficulty: diff, thinkLevel: 'none' }, { type: 'lan', difficulty: diff, thinkLevel: 'none' }];
     else s.seats = [{ type: 'human', difficulty: diff, thinkLevel: 'none' }, { type: 'local', difficulty: diff, thinkLevel: 'none' }];
   }
@@ -141,7 +143,7 @@ function loadSettings() {
       type: seat.type === 'lan' ? 'human' : type,
       aiId: seat.aiId && s.aiProfiles.some((p) => p.id === seat.aiId) ? seat.aiId : s.activeAiId,
       difficulty: ['easy', 'normal', 'master'].includes(seat.difficulty) ? seat.difficulty : s.difficulty,
-      thinkLevel: ['none', 'low', 'high', 'max'].includes(seat.thinkLevel) ? seat.thinkLevel : (seat.think !== null && seat.think !== undefined && seat.think !== '' && Number.isFinite(Number(seat.think)) ? (Number(seat.think) <= 0 ? 'none' : Number(seat.think) <= 1 ? 'low' : Number(seat.think) <= 3 ? 'high' : 'max') : (type === 'ai' ? 'high' : 'none')),
+      thinkLevel: ['none', 'low', 'high', 'max'].includes(seat.thinkLevel) ? seat.thinkLevel : (seat.think !== null && seat.think !== undefined && seat.think !== '' && Number.isFinite(Number(seat.think)) ? (Number(seat.think) <= 0 ? 'none' : Number(seat.think) <= 1 ? 'low' : Number(seat.think) <= 3 ? 'high' : 'max') : (type === 'ai' ? 'low' : 'none')),
     };
   });
   return s;
@@ -251,7 +253,7 @@ function seatThinkLevel(player = G.current) {
   if (THINK_LEVELS[level] !== undefined) return level;
   const n = Number(seat.think);
   if (Number.isFinite(n)) return n <= 0 ? 'none' : n <= 1 ? 'low' : n <= 3 ? 'high' : 'max';
-  return 'high';
+  return 'low';
 }
 
 function seatThink(player = G.current) {
@@ -458,11 +460,59 @@ function rackSnooker(R) {
   return balls;
 }
 
+function thinkPriority(level) {
+  return ({ max: 4, high: 3, low: 2, none: 1 })[level] || 0;
+}
+
+function difficultyPriority(level) {
+  return ({ master: 3, normal: 2, easy: 1 })[level] || 0;
+}
+
+function seatSuffix(n) {
+  let s = '';
+  n = Math.max(0, Math.floor(n));
+  do { s = String.fromCharCode(65 + (n % 26)) + s; n = Math.floor(n / 26) - 1; } while (n >= 0);
+  return s;
+}
+
+function computeSeatNames(seats) {
+  const bases = seats.map((seat, i) => seatName(seat, i));
+  const groups = new Map();
+  bases.forEach((base, i) => {
+    const key = String(base).toLowerCase();
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(i);
+  });
+  const names = bases.slice();
+  for (const idxs of groups.values()) {
+    if (idxs.length < 2) continue;
+    idxs.sort((a, b) => {
+      const sa = seats[a], sb = seats[b];
+      return thinkPriority(seatThinkLevelForSeat(sb)) - thinkPriority(seatThinkLevelForSeat(sa)) ||
+        difficultyPriority(sb.difficulty) - difficultyPriority(sa.difficulty) ||
+        a - b;
+    });
+    idxs.forEach((idx, n) => { names[idx] = `${bases[idx]} ${seatSuffix(n)}`; });
+  }
+  return names;
+}
+
+function seatThinkLevelForSeat(seat) {
+  if (!seat) return 'none';
+  if (seat.type !== 'ai') return 'none';
+  return ['none', 'low', 'high', 'max'].includes(seat.thinkLevel) ? seat.thinkLevel : 'low';
+}
+
+function seatDisplayName(index) {
+  if (G && Array.isArray(G.seatNames) && G.seatNames[index]) return G.seatNames[index];
+  return seatName(G && G.seats ? G.seats[index] : null, index);
+}
+
 function legacySeats(opponent) {
   const diff = S.difficulty || 'normal';
   const aiId = (S.aiProfiles && S.aiProfiles[0] && S.aiProfiles[0].id) || 'ai1';
   if (opponent === 'human') return [{ type: 'human', difficulty: diff, thinkLevel: 'none' }, { type: 'human', difficulty: diff, thinkLevel: 'none' }];
-  if (opponent === 'api') return [{ type: 'human', difficulty: diff, thinkLevel: 'none' }, { type: 'ai', aiId, difficulty: diff, thinkLevel: 'high' }];
+  if (opponent === 'api') return [{ type: 'human', difficulty: diff, thinkLevel: 'none' }, { type: 'ai', aiId, difficulty: diff, thinkLevel: 'low' }];
   if (opponent === 'lan') return [{ type: 'human', difficulty: diff, thinkLevel: 'none' }, { type: 'lan', difficulty: diff, thinkLevel: 'none' }];
   return [{ type: 'human', difficulty: diff, thinkLevel: 'none' }, { type: 'local', difficulty: diff, thinkLevel: 'none' }];
 }
@@ -492,12 +542,14 @@ function newGame(opts = {}) {
     : mode === '9ball' ? rackNineBall(R)
     : mode === 'rotation' ? rackRotation(R)
     : rackEightBall(R);
-  const p0Name = seatName(seats[0], 0);
-  const p1Name = seatName(seats[1], 1);
+  const seatNames = computeSeatNames(seats);
+  const p0Name = seatNames[0];
+  const p1Name = seatNames[1];
   G = {
     mode, opponent, difficulty: seats[1].difficulty || S.difficulty, R,
     balls,
     seats,
+    seatNames,
     players: [
       { name: p0Name, isAI: seats[0].type === 'local' || seats[0].type === 'ai', group: null, score: 0 },
       { name: p1Name, isAI: seats[1].type === 'local' || seats[1].type === 'ai', group: null, score: 0 },
@@ -2669,7 +2721,7 @@ async function askModel(cands, simulations = [], round = 0, limit = 0, sandbox =
   user += `请返回 {"angle":角度,"power":力度,"try":true|false} 或 {"id":"候选号","power":力度,"try":true|false}。try=false 直接执行，try=true 请求沙箱推演。只输出 JSON。`;
   const traceMeta = {
     player: G ? G.current : null,
-    seat: G ? seatName(currentSeat() || {}, G.current) : null,
+    seat: G ? seatDisplayName(G.current) : null,
     shotIndex: RECORDER && !RECORDER.finalized ? RECORDER.shots.length : null,
     round,
     call: round + 1,
@@ -4199,7 +4251,7 @@ function replayRecordSandbox(ev) {
   if (!RECORDER || SB) return;
   try {
     if (!Array.isArray(RECORDER.pendingSandbox)) RECORDER.pendingSandbox = [];
-    RECORDER.pendingSandbox.push({ ...replayClone(ev), at: new Date().toISOString(), shot: RECORDER.shots.length });
+    RECORDER.pendingSandbox.push({ ...replayClone(ev), at: new Date().toISOString(), shotIndex: RECORDER.shots.length });
   } catch (e) {
     console.warn('replay sandbox record failed', e);
   }
@@ -4460,6 +4512,11 @@ function beginReplayThinking(replay) {
   const prompt = $('#replayThinkPrompt');
   const text = $('#replayThinkPromptText');
   if (!prompt) return;
+  const modelSel = $('#replayThinkModel');
+  if (modelSel) {
+    modelSel.innerHTML = (S.aiProfiles || []).map((p) => `<option value="${esc(p.id)}">${esc(p.name || p.id)} · ${esc(p.model || p.provider || '')}</option>`).join('');
+    modelSel.value = (S.aiProfiles || []).some((p) => p.id === S.translateAiId) ? S.translateAiId : (S.activeAiId || (S.aiProfiles[0] || {}).id || '');
+  }
   if (text) text.textContent = `本回放有 ${calls.length} 条模型思考片段，是否在空白处显示？`;
   const tr = $('#replayThinkTranslate');
   if (tr) tr.hidden = !replayThinkingEnglish(replay);
@@ -4481,8 +4538,10 @@ function setReplayThinkMode(mode) {
 
 async function translateReplayText(call) {
   if (REPLAY_THINK_CACHE.has(call.id)) return REPLAY_THINK_CACHE.get(call.id);
-  const profile = activeAiProfile();
-  if (!profile || !profile.apiKey) throw new Error('未配置 API，无法翻译');
+  const sel = $('#replayThinkModel');
+  const selectedId = sel ? sel.value : S.translateAiId;
+  const profile = getAiProfile(selectedId) || activeAiProfile();
+  if (!profile || !profile.apiKey) throw new Error('所选翻译模型未配置 API Key');
   const src = String(call.reasoning || '').slice(0, 6000);
   const raw = await callLLM([
     { role: 'system', content: '把下面的模型思考片段翻译成简体中文，保留代码、JSON、数字和专有名词，只输出译文。' },
@@ -4681,15 +4740,28 @@ function replayStopAnim() {
   REPLAY_STATE.timer = 0;
 }
 
+function replaySandboxShot(sb) {
+  const own = sb && sb.shot && typeof sb.shot === 'object' ? sb.shot : null;
+  const sim = sb && sb.result && sb.result.shot ? sb.result.shot : null;
+  const src = own || sim || {};
+  const angle = Number(src.angleDeg ?? src.angle);
+  const power = Number(src.power ?? src.powerPct);
+  return {
+    angleDeg: Number.isFinite(angle) ? angle : null,
+    power: Number.isFinite(power) ? (power <= 1 ? Math.round(power * 100) : Math.round(power)) : null,
+  };
+}
+
 function setReplayGuide(seg) {
   if (!seg || !REPLAY_STATE) { REPLAY_GUIDE = null; return; }
   const replay = REPLAY_STATE.replay;
   let angle = null, power = 0.5, before = null;
   if (seg.type === 'sandbox') {
     const sb = seg.sandbox || {};
-    const deg = Number(sb.shot && sb.shot.angleDeg);
+    const sbShot = replaySandboxShot(sb);
+    const deg = sbShot.angleDeg;
     if (Number.isFinite(deg)) angle = deg * Math.PI / 180;
-    power = (Number(sb.shot && sb.shot.power) || 50) / 100;
+    power = (sbShot.power || 50) / 100;
     before = sb.before || (seg.shot && seg.shot.before) || replay.initial;
   } else if (seg.shot) {
     angle = Number(seg.shot.angle);
@@ -4980,7 +5052,7 @@ function replayRenderInfo() {
     const nextName = (replay.players && replay.players[r.nextPlayer]) ? replay.players[r.nextPlayer].name : '—';
     el.innerHTML = `<div class="ri-shot" style="color:${seg.color ? seg.color.color : 'var(--gold)'}">沙箱试打 ${seg.ordinal + 1} / ${total} · ${seg.color ? seg.color.name : ''}色 · 第 ${shotNo} 杆</div>
       <div class="ri-row"><b>这是 AI 在试打，不是正式击球。</b></div>
-      <div class="ri-row">输入：角度 <b>${sb.shot ? sb.shot.angleDeg : '—'}°</b> · 力度 <b>${sb.shot ? sb.shot.power : '—'}%</b></div>
+      <div class="ri-row">输入：角度 <b>${replaySandboxShot(sb).angleDeg ?? '—'}°</b> · 力度 <b>${replaySandboxShot(sb).power ?? '—'}%</b></div>
       <div class="ri-row">试打结果：首碰 <b>${esc(String(first))}</b> · 进球 <b>${esc(potted)}</b></div>
       <div class="ri-row">${r.cuePotted ? '白球落袋 · ' : ''}${r.foul ? '犯规：' + esc(r.foulReason || '') : '无犯规'} · 下一位 <b>${esc(String(nextName))}</b></div>`;
     return;
@@ -5036,7 +5108,7 @@ function replayRenderTrace() {
       const first = r.first ? replayBallLabel(r.first, replay.mode) : '未碰球';
       const potted = (r.potted || []).filter((b) => b.id !== 0).map((b) => replayBallLabel(b, replay.mode)).join('、') || '无';
       const nextName = (replay.players && replay.players[r.nextPlayer]) ? replay.players[r.nextPlayer].name : '—';
-      parts.push(`<div class="rt-line rt-sb" style="color:${color.color}">${color.name}色沙箱 #${sj + 1} · ${ev.shot ? ev.shot.angleDeg + '° / ' + ev.shot.power + '%' : ''} → 首碰 ${esc(String(first))} · 进球 ${esc(potted)}${r.cuePotted ? ' · 白球落袋' : ''}${r.foul ? ' · 犯规 ' + esc(r.foulReason || '') : ''} · 下一位 ${esc(String(nextName))}</div>`);
+      parts.push(`<div class="rt-line rt-sb" style="color:${color.color}">${color.name}色沙箱 #${sj + 1} · ${replaySandboxShot(ev).angleDeg != null ? replaySandboxShot(ev).angleDeg + '° / ' + replaySandboxShot(ev).power + '%' : ''} → 首碰 ${esc(String(first))} · 进球 ${esc(potted)}${r.cuePotted ? ' · 白球落袋' : ''}${r.foul ? ' · 犯规 ' + esc(r.foulReason || '') : ''} · 下一位 ${esc(String(nextName))}</div>`);
     }
   }
   if (!parts.length) {
@@ -5165,6 +5237,7 @@ function bindReplay() {
   $('#replayThinkHide').addEventListener('click', () => setReplayThinkMode('hide'));
   $('#replayThinkTranslate').addEventListener('click', () => setReplayThinkMode('translate'));
   $('#replayThinkClose').addEventListener('click', () => setReplayThinkMode('hide'));
+  $('#replayThinkModel').addEventListener('change', (e) => { S.translateAiId = e.target.value; saveSettings(); });
   $('#overReplay').addEventListener('click', () => {
     $('#overModal').classList.remove('show');
     openReplay();
@@ -5175,7 +5248,7 @@ function bindReplay() {
    开发者终端 $shell / #root
    仅游戏内控制台，不涉及 Android 系统权限。
    ============================================================ */
-const APP_VERSION = '1.4.16';
+const APP_VERSION = '1.4.18';
 const ROOT_TOTP_SECRET = 'W7C2KZRUDJR5WZ7ZAO6O57OUIAQWJYCS';
 const ROOT_TOTP_PERIOD = 100; // seconds
 const ROOT_UNLOCK_MS = 30 * 60 * 1000;
@@ -6238,7 +6311,7 @@ function renderSeatSelectors() {
     if (!typeSel.value) typeSel.value = 'human';
     diffSel.value = S.seats[i].difficulty || 'normal';
     thinkSel.innerHTML = seatThinkOptions();
-    thinkSel.value = S.seats[i].think == null ? '' : String(S.seats[i].think);
+    thinkSel.value = THINK_LEVELS[S.seats[i].thinkLevel] !== undefined ? S.seats[i].thinkLevel : (S.seats[i].type === 'ai' ? 'low' : 'none');
   }
   syncSeatControls();
 }
@@ -6267,7 +6340,7 @@ function readSeatsFromUI() {
     const old = S.seats[i] || { type: 'human', difficulty: 'normal', thinkLevel: 'none' };
     let seat = valueToSeat(typeEl.value, old);
     seat.difficulty = diffEl ? diffEl.value : (seat.difficulty || 'normal');
-    seat.thinkLevel = thinkEl ? thinkEl.value : (seat.type === 'ai' ? 'high' : 'none');
+    seat.thinkLevel = thinkEl ? thinkEl.value : (seat.type === 'ai' ? 'low' : 'none');
     out.push(seat);
   }
   if (out[1] && out[1].type === 'lan' && out[0].type !== 'human') {
@@ -6280,13 +6353,13 @@ function updateSeatNote() {
   const note = $('#welcomeApiNote');
   if (!note) return;
   const seats = S.seats || [];
+  const display = computeSeatNames(seats);
   const parts = seats.map((seat, i) => {
-    const name = i === 0 ? 'P1' : 'P2';
-    if (seat.type === 'human') return `${name} 玩家`;
-    if (seat.type === 'lan') return `${name} 在线玩家`;
-    if (seat.type === 'local') return `${name} 本地算法·${difficultyName(seat.difficulty)}`;
-    const p = getAiProfile(seat.aiId);
-    return `${name} ${p ? p.name : 'AI'}·${difficultyName(seat.difficulty)}·思考${THINK_LABELS[seat.thinkLevel] || '高'}（API）`;
+    const name = display[i] || (i === 0 ? 'P1' : 'P2');
+    if (seat.type === 'human') return name;
+    if (seat.type === 'lan') return name;
+    if (seat.type === 'local') return `${name}·${difficultyName(seat.difficulty)}`;
+    return `${name}·${difficultyName(seat.difficulty)}·思考${THINK_LABELS[seat.thinkLevel] || '低'}（API）`;
   });
   note.textContent = parts.join('  ｜  ');
 }
@@ -6700,7 +6773,18 @@ function bindEvents() {
     ['#seat' + i + 'Type', '#seat' + i + 'Difficulty', '#seat' + i + 'Think'].forEach((sel) => {
       const el = $(sel);
       if (el) el.addEventListener('change', () => {
+        const prevType = S.seats && S.seats[i] ? S.seats[i].type : null;
         S.seats = readSeatsFromUI();
+        const nextType = S.seats[i] ? S.seats[i].type : 'human';
+        if (nextType === 'ai' && prevType !== 'ai') {
+          S.seats[i].thinkLevel = 'low';
+          const thinkEl = $('#seat' + i + 'Think');
+          if (thinkEl) thinkEl.value = 'low';
+        } else if (nextType !== 'ai') {
+          S.seats[i].thinkLevel = 'none';
+          const thinkEl = $('#seat' + i + 'Think');
+          if (thinkEl) thinkEl.value = 'none';
+        }
         S.opponent = seatsOpponent(S.seats);
         S.difficulty = S.seats[1].difficulty || S.difficulty;
         syncSeatControls();
