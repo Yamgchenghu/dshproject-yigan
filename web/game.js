@@ -607,6 +607,7 @@ function newGame(opts = {}) {
   clearTimeout(aiTimer);
   clearTimeout(bannerTimer);
   aiToken++;
+  hideSimNotice();
   PHYS_ACC = 0;
   const requestedMode = opts.mode || S.mode;
   const mode = requestedMode === 'snooker6' ? 'snooker' : requestedMode;
@@ -990,6 +991,18 @@ function resetShotTracking() {
   G.targetsHit = 0;
 }
 
+function showSimNotice(text) {
+  const el = $('#simNotice');
+  if (!el) return;
+  el.textContent = text || '演算中 · 最终以回合方结果为准';
+  el.hidden = false;
+}
+
+function hideSimNotice() {
+  const el = $('#simNotice');
+  if (el) el.hidden = true;
+}
+
 function shoot(force = false) {
   if (!G || G.phase === 'over' || G.phase === 'shooting') return false;
   if (!force && !isHumanTurn()) return false;
@@ -1001,6 +1014,12 @@ function shoot(force = false) {
   if (G.net && G.net.role === 'guest' && !G.net.applyingRemote) {
     G.net.localShot = true;
     G.net.pendingShot = false;
+    G.net.shotId = 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+    const c0 = cueBall();
+    lanPost({
+      clientId: G.net.clientId || 'guest',
+      action: { type: 'shot-start', shotId: G.net.shotId, angle: G.aimAngle, power: G.power, cue: c0 ? { x: c0.x, y: c0.y } : null },
+    }).catch(() => {});
   }
 
   clampBallsToTable();
@@ -1016,7 +1035,7 @@ function shoot(force = false) {
   const speed = 230 + G.power * 1270;
   cue.vx = Math.cos(G.aimAngle) * speed;
   cue.vy = Math.sin(G.aimAngle) * speed;
-  if (G.net && G.net.role === 'host' && G.net.connected) {
+  if (G.net && G.net.role === 'host' && G.net.connected && !G.net.provisional) {
     lanQueueEvent({ type: 'shot', angle: G.aimAngle, power: G.power, cue: { x: cue.x, y: cue.y } });
   }
   G.shake = G.power > 0.82 ? 4.5 : 1.5;
@@ -4389,13 +4408,44 @@ function lanHandleHostRequest(body) {
   }
 
   if (!G || !G.net || G.net.role !== 'host') return { ok: false, error: '房主尚未开始对局' };
+  if (body.action && body.action.type === 'shot-start') {
+    if (G.current !== 1) return { ok: false, error: '还没轮到你' };
+    if (G.phase === 'shooting') return { ok: false, error: '上一杆还没结束' };
+    if (G.phase !== 'aim' && G.phase !== 'ballInHand') return { ok: false, error: '当前不能击球' };
+    if (body.action.shotId && G.net.lastFinalShotId === body.action.shotId) return { ok: true, ignored: true };
+    const a = body.action;
+    if (G.ballInHand) {
+      const cue = cueBall();
+      const cx = Number(a.cue && a.cue.x);
+      const cy = Number(a.cue && a.cue.y);
+      if (cue && Number.isFinite(cx) && Number.isFinite(cy) && validCuePosition(cx, cy, cue)) {
+        cue.active = true; cue.pocketed = false; cue.x = cx; cue.y = cy; cue.vx = 0; cue.vy = 0;
+        G.ballInHand = false; G.phase = 'aim';
+      }
+    }
+    if (G.phase !== 'aim') return { ok: false, error: '当前不能击球' };
+    G.aimAngle = Number(a.angle) || 0;
+    G.power = clamp(Number(a.power) || 0.5, 0.1, 1);
+    G.fineDelta = 0;
+    G.net.provisional = true;
+    G.net.provisionalShotId = a.shotId || null;
+    showSimNotice('演算中 · 最终以回合方结果为准');
+    shoot(true);
+    return { ok: true, provisional: true, version: LAN.version, events: lanEventsSince(body.since) };
+  }
   if (body.action && body.action.type === 'shot-final') {
     const seat = body.clientId && body.clientId !== 'host' ? 1 : 1;
-    if (G.current !== seat) return { ok: false, error: '还没轮到你' };
-    if (G.phase === 'shooting') return { ok: false, error: '上一杆还没结束' };
+    const provisionalMatch = G.net.provisional && (!body.action.shotId || !G.net.provisionalShotId || body.action.shotId === G.net.provisionalShotId);
+    if (G.current !== seat && !provisionalMatch) return { ok: false, error: '还没轮到你' };
     const snap = body.action.state;
     if (!snap || !Array.isArray(snap.balls)) return { ok: false, error: '最终状态无效' };
     const names = G.players.map((p) => p.name);
+    G.net.provisional = false;
+    G.net.provisionalShotId = null;
+    G.net.lastFinalShotId = body.action.shotId || G.net.lastFinalShotId;
+    G.phase = 'aim';
+    G.shotActive = false;
+    hideSimNotice();
     applyLanState(snap);
     for (let i = 0; i < 2; i++) if (G.players[i] && names[i]) G.players[i].name = names[i];
     updateHUD();
@@ -4495,7 +4545,7 @@ function lanHostRestart() {
 }
 
 function lanQueueStateSoon(delay = 420) {
-  if (!G || !G.net || G.net.role !== 'host' || !G.net.connected) return;
+  if (!G || !G.net || G.net.role !== 'host' || !G.net.connected || G.net.provisional) return;
   clearTimeout(G.net.stateTimer);
   G.net.stateTimer = setTimeout(() => {
     if (!G || !G.net || G.net.role !== 'host' || G.phase === 'shooting') return;
@@ -4747,7 +4797,7 @@ async function lanGuestSendFinal() {
   try {
     const res = await lanPost({
       clientId: G.net.clientId || 'guest',
-      action: { type: 'shot-final', state },
+      action: { type: 'shot-final', state, shotId: G.net.shotId },
       since: LAN.version,
     });
     handleLanGuestResponse(res);
@@ -6127,7 +6177,7 @@ function bindReplay() {
    开发者终端 $shell / #root
    仅游戏内控制台，不涉及 Android 系统权限。
    ============================================================ */
-const APP_VERSION = '1.4.34';
+const APP_VERSION = '1.4.35';
 const ROOT_TOTP_SECRET = 'W7C2KZRUDJR5WZ7ZAO6O57OUIAQWJYCS';
 const ROOT_TOTP_PERIOD = 100; // seconds
 const ROOT_UNLOCK_MS = 30 * 60 * 1000;
