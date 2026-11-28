@@ -3,6 +3,8 @@ package com.dsh.billiards;
 import android.app.Activity;
 import android.content.ContentValues;
 import android.content.Intent;
+import android.database.Cursor;
+import android.provider.OpenableColumns;
 import android.graphics.Color;
 import android.provider.MediaStore;
 import android.net.Uri;
@@ -40,6 +42,13 @@ public class MainActivity extends Activity {
     private WebView web;
     private final ExecutorService io = Executors.newCachedThreadPool();
     private LanHost lanHost;
+    private static final int REQ_FILE_SAVE = 7101;
+    private static final int REQ_FILE_OPEN = 7102;
+    private int filePickMode = 0;
+    private String filePickId = null;
+    private String filePickName = null;
+    private String filePickMime = null;
+    private String filePickContent = null;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -158,6 +167,77 @@ public class MainActivity extends Activity {
             web.evaluateJavascript("(window.appResume&&window.appResume())", null);
         }
         hideSystemUi();
+    }
+
+    private String uriDisplayName(Uri uri, String fallback) {
+        try (Cursor c = getContentResolver().query(uri, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+            if (c != null && c.moveToFirst()) {
+                int idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                if (idx >= 0) {
+                    String n = c.getString(idx);
+                    if (n != null && !n.isEmpty()) return n;
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return fallback;
+    }
+
+    private void fileResult(String id, boolean ok, String name, String b64, String error) {
+        if (web == null) return;
+        JSONObject o = new JSONObject();
+        try {
+            o.put("id", id == null ? "" : id);
+            o.put("ok", ok);
+            o.put("name", name == null ? "" : name);
+            o.put("b64", b64 == null ? "" : b64);
+            o.put("error", error == null ? "" : error);
+        } catch (Exception ignored) {
+        }
+        String js = "window.__nativeFileResult&&window.__nativeFileResult(" + JSONObject.quote(o.toString()) + ")";
+        web.post(() -> web.evaluateJavascript(js, null));
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != REQ_FILE_SAVE && requestCode != REQ_FILE_OPEN) return;
+        final String id = filePickId;
+        final int mode = filePickMode;
+        final String pending = filePickContent;
+        filePickId = null;
+        filePickContent = null;
+        if (resultCode != RESULT_OK || data == null || data.getData() == null) {
+            fileResult(id, false, "", "", "canceled");
+            return;
+        }
+        final Uri uri = data.getData();
+        final String name = uriDisplayName(uri, filePickName == null ? "" : filePickName);
+        if (mode == 1) {
+            io.execute(() -> {
+                try (OutputStream os = getContentResolver().openOutputStream(uri)) {
+                    if (os == null) throw new Exception("无法写入");
+                    os.write((pending == null ? "" : pending).getBytes(StandardCharsets.UTF_8));
+                    fileResult(id, true, name, "", "");
+                } catch (Exception e) {
+                    fileResult(id, false, name, "", "写入失败：" + e.getMessage());
+                }
+            });
+        } else if (mode == 2) {
+            io.execute(() -> {
+                try (InputStream is = getContentResolver().openInputStream(uri)) {
+                    if (is == null) throw new Exception("无法读取");
+                    ByteArrayOutputStream bos = new ByteArrayOutputStream();
+                    byte[] buf = new byte[8192];
+                    int n;
+                    while ((n = is.read(buf)) > 0) bos.write(buf, 0, n);
+                    String b64 = Base64.encodeToString(bos.toByteArray(), Base64.NO_WRAP);
+                    fileResult(id, true, name, b64, "");
+                } catch (Exception e) {
+                    fileResult(id, false, name, "", "读取失败：" + e.getMessage());
+                }
+            });
+        }
     }
 
     @Override
@@ -366,6 +446,45 @@ public class MainActivity extends Activity {
             for (File f : files) {
                 if (f.isFile() && f.lastModified() < cutoff) f.delete();
             }
+        }
+
+        @JavascriptInterface
+        public void pickSaveFile(String id, String name, String mime, String content) {
+            filePickMode = 1;
+            filePickId = id;
+            filePickName = name == null ? "yigan-replay.yigan" : name;
+            filePickMime = mime == null || mime.isEmpty() ? "application/octet-stream" : mime;
+            filePickContent = content == null ? "" : content;
+            runOnUiThread(() -> {
+                try {
+                    Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                    i.addCategory(Intent.CATEGORY_OPENABLE);
+                    i.setType(filePickMime);
+                    i.putExtra(Intent.EXTRA_TITLE, filePickName);
+                    startActivityForResult(i, REQ_FILE_SAVE);
+                } catch (Exception e) {
+                    fileResult(filePickId, false, "", "", "无法打开保存选择器：" + e.getMessage());
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void pickOpenFile(String id, String mime) {
+            filePickMode = 2;
+            filePickId = id;
+            filePickName = "";
+            filePickMime = mime == null || mime.isEmpty() ? "*/*" : mime;
+            filePickContent = null;
+            runOnUiThread(() -> {
+                try {
+                    Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                    i.addCategory(Intent.CATEGORY_OPENABLE);
+                    i.setType(filePickMime);
+                    startActivityForResult(i, REQ_FILE_OPEN);
+                } catch (Exception e) {
+                    fileResult(filePickId, false, "", "", "无法打开文件选择器：" + e.getMessage());
+                }
+            });
         }
 
         @JavascriptInterface
