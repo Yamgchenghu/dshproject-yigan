@@ -5,6 +5,7 @@ import android.content.ContentValues;
 import android.content.Intent;
 import android.database.Cursor;
 import android.provider.OpenableColumns;
+import android.provider.Settings;
 import android.graphics.Color;
 import android.provider.MediaStore;
 import android.net.Uri;
@@ -379,6 +380,56 @@ public class MainActivity extends Activity {
                         web.evaluateJavascript(js, null);
                     }
                 });
+            });
+        }
+
+        @JavascriptInterface
+        public String usbTransportStatus() {
+            try {
+                JSONObject o = new JSONObject();
+                o.put("ok", false);
+                o.put("reserved", true);
+                o.put("role", "");
+                o.put("error", "USB transport interface reserved, not implemented");
+                return o.toString();
+            } catch (Exception e) { return "{\"ok\":false,\"reserved\":true}"; }
+        }
+
+        @JavascriptInterface
+        public String usbTransportInit(String role) {
+            try {
+                JSONObject o = new JSONObject();
+                o.put("ok", false);
+                o.put("reserved", true);
+                o.put("role", role == null ? "" : role);
+                o.put("error", "USB transport interface reserved; use /sync JSON protocol");
+                return o.toString();
+            } catch (Exception e) { return "{\"ok\":false,\"reserved\":true}"; }
+        }
+
+        @JavascriptInterface
+        public String usbTransportPoll() { return "[]"; }
+
+        @JavascriptInterface
+        public void usbTransportSend(String data) { /* reserved */ }
+
+        @JavascriptInterface
+        public void usbTransportStop() { /* reserved */ }
+
+        @JavascriptInterface
+        public void openNetworkSettings(String mode) {
+            runOnUiThread(() -> {
+                try {
+                    Intent i;
+                    if ("usb".equals(mode)) {
+                        i = new Intent("android.settings.TETHER_SETTINGS");
+                    } else {
+                        i = new Intent(Settings.ACTION_WIRELESS_SETTINGS);
+                    }
+                    startActivity(i);
+                } catch (Exception e) {
+                    try { startActivity(new Intent(Settings.ACTION_WIRELESS_SETTINGS)); } catch (Exception ignored) {}
+                }
             });
         }
 
