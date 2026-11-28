@@ -189,6 +189,7 @@ let REPLAY_TINT = null;
 let REPLAY_THINK_MODE = null;
 let REPLAY_THINK_CACHE = new Map();
 let REPLAY_THINK_BUSY = false;
+let REPLAY_THINK_RESERVE = 0;
 const SANDBOX_TINTS = [
   { name: '蓝', color: '#2f74d0' },
   { name: '橙', color: '#e08a2e' },
@@ -1971,7 +1972,7 @@ async function askModelWithSandbox(cands, profile = null, thinkLevel = null) {
     const sandbox = { used, limit, remaining: Math.max(0, limit - used) };
     let res;
     try {
-      res = await askModel(cands, feedback, call, limit, sandbox, profile, thinkLevel);
+      res = await askModel(cands, feedback, call, limit, sandbox, profile, thinkLevel, used);
     } catch (e) {
       const msg = String(e && e.message || e);
       replayRecordAi({ type: 'error', call: call + 1, error: msg });
@@ -2290,7 +2291,7 @@ function extractReasoning(data, protocol) {
       }
     }
   }
-  return out.join('\n\n').trim().slice(0, 20000);
+  return cleanModelText(out.join('\n\n')).trim().slice(0, 20000);
 }
 
 function recordApiCall(meta, cfg, bodyObj, attempt, started, res, data, text, error) {
@@ -2316,12 +2317,13 @@ function recordApiCall(meta, cfg, bodyObj, attempt, started, res, data, text, er
     protocol: cfg.protocol,
     thinkLevel: meta.thinkLevel || null,
     sandbox: !!meta.sandbox,
+    sandboxOrdinal: meta.sandboxOrdinal === null || meta.sandboxOrdinal === undefined ? null : meta.sandboxOrdinal,
     durationMs: Date.now() - started,
     status: res ? res.status : -1,
     request,
     responseText,
-    reasoning,
-    output: String(text || '').slice(0, 8000),
+    reasoning: cleanModelText(reasoning),
+    output: cleanModelText(text).slice(0, 8000),
     usage: data && data.usage ? data.usage : null,
     error: error ? String(error).slice(0, 2000) : '',
   };
@@ -2448,8 +2450,30 @@ async function callLLM(messages, maxTokens = 500, profile = null, thinkLevel = n
   return text;
 }
 
+function cleanModelText(text) {
+  return String(text == null ? '' : text)
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\u200B-\u200D\uFEFF]/g, '');
+}
+
+function escapeJsonControls(text) {
+  let out = '';
+  let inStr = false, esc = false;
+  for (const ch of String(text)) {
+    const code = ch.charCodeAt(0);
+    if (esc) { out += ch; esc = false; continue; }
+    if (ch === '\\') { out += ch; esc = true; continue; }
+    if (ch === '"') { inStr = !inStr; out += ch; continue; }
+    if (inStr && ch === '\n') { out += '\\n'; continue; }
+    if (inStr && ch === '\r') { out += '\\r'; continue; }
+    if (inStr && ch === '\t') { out += '\\t'; continue; }
+    if (inStr && code < 0x20) { out += '\\u' + code.toString(16).padStart(4, '0'); continue; }
+    out += ch;
+  }
+  return out;
+}
+
 function parseModelChoice(text) {
-  let t = String(text).replace(/```[a-zA-Z]*/g, '').replace(/```/g, '').trim();
+  let t = cleanModelText(text).replace(/```[a-zA-Z]*/g, '').replace(/```/g, '').trim();
   const normalize = (obj) => {
     const id = obj.id || obj.shotId || obj.candidate || obj.choice;
     let angle = Number(obj.angle ?? obj.angleDeg ?? obj.angle_deg);
@@ -2469,8 +2493,10 @@ function parseModelChoice(text) {
   };
 
   const tryObject = (str) => {
-    try { return JSON.parse(str); } catch (e) { /* retry trailing commas */ }
-    try { return JSON.parse(str.replace(/,\s*([}\]])/g, '$1')); } catch (e) { return null; }
+    const cleaned = cleanModelText(str);
+    try { return JSON.parse(cleaned); } catch (e) { /* retry repair */ }
+    try { return JSON.parse(cleaned.replace(/,\s*([}\]])/g, '$1')); } catch (e) { /* retry control chars */ }
+    try { return JSON.parse(escapeJsonControls(cleaned.replace(/,\s*([}\]])/g, '$1'))); } catch (e) { return null; }
   };
 
   const start = t.indexOf('{');
@@ -2624,7 +2650,7 @@ function stateForModel(cands, feedback = [], sandbox = null) {
   };
 }
 
-async function askModel(cands, simulations = [], round = 0, limit = 0, sandbox = null, profile = null, thinkLevel = null) {
+async function askModel(cands, simulations = [], round = 0, limit = 0, sandbox = null, profile = null, thinkLevel = null, sandboxOrdinal = null) {
   const state = stateForModel(cands, simulations, sandbox);
   let user = `当前局面：\n${JSON.stringify(state)}\n\n`;
   if (simulations.length) {
@@ -2641,6 +2667,7 @@ async function askModel(cands, simulations = [], round = 0, limit = 0, sandbox =
     round,
     call: round + 1,
     thinkLevel,
+    sandboxOrdinal,
     profileName: profile ? (profile.name || profile.id) : (activeAiProfile() ? activeAiProfile().name : null),
     sandbox: !!sandbox,
   };
@@ -2705,11 +2732,12 @@ function resizeCanvas() {
   const top = 42, bottom = 12;
   const availH = Math.max(40, h - top - bottom);
   const dockW = 54;
-  const availW = Math.max(120, w - dockW - 24);
+  const thinkPad = REPLAY_ACTIVE ? (REPLAY_THINK_RESERVE || 0) : 0;
+  const availW = Math.max(120, w - dockW - 24 - thinkPad);
   const scale = Math.min(availW / WORLD.w, availH / WORLD.h);
   view = {
     scale: Math.max(0.2, scale),
-    ox: (availW - WORLD.w * scale) / 2 + 6,
+    ox: thinkPad + (availW - WORLD.w * scale) / 2 + 6,
     oy: top + (availH - WORLD.h * scale) / 2,
     dpr, w, h,
   };
@@ -4380,6 +4408,17 @@ function replayCallsForShot(replay, index) {
   return replayAllApiCalls(replay).filter((c) => Number(c.shotIndex) === Number(index) && c.reasoning);
 }
 
+function replaysForSegmentSafe(replay, seg) {
+  try { return replayCallsForSegment(replay, seg); } catch (e) { return []; }
+}
+
+function replayCallsForSegment(replay, seg) {
+  const calls = replayAllApiCalls(replay).filter((c) => Number(c.shotIndex) === Number(seg.shotIndex) && c.reasoning);
+  if (!seg || seg.type !== 'sandbox') return calls;
+  const ord = Number(seg.ordinal);
+  return calls.filter((c) => Number.isFinite(Number(c.sandboxOrdinal)) && Number(c.sandboxOrdinal) <= ord);
+}
+
 function replayThinkingEnglish(replay) {
   const text = replayAllApiCalls(replay).map((c) => c.reasoning || '').join('\n');
   const han = (text.match(/[\u4e00-\u9fff]/g) || []).length;
@@ -4387,9 +4426,24 @@ function replayThinkingEnglish(replay) {
   return latin > 80 && latin > han * 4;
 }
 
+function updateReplayThinkLayout() {
+  const panel = $('#replayThinkPanel');
+  const visible = !!(REPLAY_ACTIVE && panel && !panel.hidden && REPLAY_THINK_MODE && REPLAY_THINK_MODE !== 'hide');
+  let reserve = 0;
+  if (visible) {
+    const r = panel.getBoundingClientRect();
+    reserve = Math.min(380, Math.max(190, (r.width || 300) + 22));
+  }
+  if (reserve !== REPLAY_THINK_RESERVE) {
+    REPLAY_THINK_RESERVE = reserve;
+    resizeCanvas();
+  }
+}
+
 function hideReplayThinkUI() {
   const p = $('#replayThinkPrompt'); if (p) p.hidden = true;
   const panel = $('#replayThinkPanel'); if (panel) panel.hidden = true;
+  updateReplayThinkLayout();
 }
 
 function beginReplayThinking(replay) {
@@ -4406,6 +4460,7 @@ function beginReplayThinking(replay) {
   if (tr) tr.hidden = !replayThinkingEnglish(replay);
   prompt.hidden = false;
   const panel = $('#replayThinkPanel'); if (panel) panel.hidden = true;
+  updateReplayThinkLayout();
 }
 
 function setReplayThinkMode(mode) {
@@ -4413,6 +4468,7 @@ function setReplayThinkMode(mode) {
   const prompt = $('#replayThinkPrompt'); if (prompt) prompt.hidden = true;
   if (mode === 'hide') {
     const panel = $('#replayThinkPanel'); if (panel) panel.hidden = true;
+    updateReplayThinkLayout();
     return;
   }
   renderReplayThinking();
@@ -4436,11 +4492,13 @@ async function renderReplayThinking() {
   if (!REPLAY_STATE) return;
   const panel = $('#replayThinkPanel');
   if (!panel) return;
-  if (!REPLAY_THINK_MODE || REPLAY_THINK_MODE === 'hide' || REPLAY_STATE.index < 0) { panel.hidden = true; return; }
-  const calls = replayCallsForShot(REPLAY_STATE.replay, REPLAY_STATE.index);
-  if (!calls.length) { panel.hidden = true; return; }
+  if (!REPLAY_THINK_MODE || REPLAY_THINK_MODE === 'hide' || REPLAY_STATE.index < 0) { panel.hidden = true; updateReplayThinkLayout(); return; }
+  const seg = (REPLAY_STATE.segments || [])[REPLAY_STATE.index];
+  const calls = replaysForSegmentSafe(REPLAY_STATE.replay, seg);
+  if (!calls.length) { panel.hidden = true; updateReplayThinkLayout(); return; }
   panel.hidden = false;
-  $('#replayThinkTitle').textContent = `模型思考 · 第 ${REPLAY_STATE.index + 1} 杆`;
+  updateReplayThinkLayout();
+  $('#replayThinkTitle').textContent = seg && seg.type === 'sandbox' ? `模型思考 · 沙箱 ${seg.ordinal + 1}/${(seg.shot.sandbox || []).length}` : `模型思考 · 第 ${REPLAY_STATE.index + 1} 杆`;
   $('#replayThinkMeta').textContent = `${calls.length} 条 · ${REPLAY_THINK_MODE === 'translate' ? '中文翻译' : '原始片段'}`;
   const body = $('#replayThinkBody');
   if (REPLAY_THINK_MODE === 'translate') {
@@ -4518,6 +4576,7 @@ function closeReplay() {
   REPLAY_TINT = null;
   hideReplayThinkUI();
   REPLAY_THINK_MODE = null;
+  REPLAY_THINK_RESERVE = 0;
   tableCache = null;
   updateHUD();
   updateCueDock();
@@ -4669,30 +4728,43 @@ function replayShowShot(i, animate, done) {
     if (done) done();
     return;
   }
-  if (frames.length < 2) {
-    replayShowSnapshot(after);
-    if (done) done();
+  const id = ++REPLAY_STATE.anim;
+  const needHold = animate && (seg.type === 'sandbox' || (seg.type === 'shot' && segs[i - 1] && segs[i - 1].type === 'sandbox'));
+  const playFrames = () => {
+    if (!REPLAY_ACTIVE || !REPLAY_STATE || REPLAY_STATE.anim !== id) return;
+    if (frames.length < 2) {
+      replayShowSnapshot(after);
+      if (done) done();
+      return;
+    }
+    const started = performance.now();
+    const lastT = Math.max(1, frames[frames.length - 1].t || 1);
+    const duration = clamp(lastT, 450, 3800);
+    const step = (now) => {
+      if (!REPLAY_ACTIVE || !REPLAY_STATE || REPLAY_STATE.anim !== id) return;
+      const elapsed = now - started;
+      let frame = frames[0];
+      for (const f of frames) { if (f.t <= elapsed + 30) frame = f; else break; }
+      replayShowFrame(frame);
+      if (elapsed < duration) {
+        requestAnimationFrame(step);
+      } else {
+        replayShowSnapshot(after);
+        REPLAY_TINT = tint;
+        if (done) done();
+      }
+    };
+    requestAnimationFrame(step);
+  };
+  if (needHold) {
+    REPLAY_STATE.timer = setTimeout(() => {
+      if (!REPLAY_ACTIVE || !REPLAY_STATE || REPLAY_STATE.anim !== id) return;
+      REPLAY_STATE.timer = 0;
+      playFrames();
+    }, 1000);
     return;
   }
-  const id = ++REPLAY_STATE.anim;
-  const started = performance.now();
-  const lastT = Math.max(1, frames[frames.length - 1].t || 1);
-  const duration = clamp(lastT, 450, 3800);
-  const step = (now) => {
-    if (!REPLAY_ACTIVE || !REPLAY_STATE || REPLAY_STATE.anim !== id) return;
-    const elapsed = now - started;
-    let frame = frames[0];
-    for (const f of frames) { if (f.t <= elapsed + 30) frame = f; else break; }
-    replayShowFrame(frame);
-    if (elapsed < duration) {
-      requestAnimationFrame(step);
-    } else {
-      replayShowSnapshot(after);
-      REPLAY_TINT = tint;
-      if (done) done();
-    }
-  };
-  requestAnimationFrame(step);
+  playFrames();
 }
 
 function replayUpdateControls() {
@@ -4969,7 +5041,7 @@ function bindReplay() {
    开发者终端 $shell / #root
    仅游戏内控制台，不涉及 Android 系统权限。
    ============================================================ */
-const APP_VERSION = '1.4.11';
+const APP_VERSION = '1.4.12';
 const ROOT_TOTP_SECRET = 'W7C2KZRUDJR5WZ7ZAO6O57OUIAQWJYCS';
 const ROOT_TOTP_PERIOD = 100; // seconds
 const ROOT_UNLOCK_MS = 30 * 60 * 1000;
