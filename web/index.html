@@ -240,7 +240,7 @@
         <h3>关于</h3>
         <div class="about-row">
           <span>一杆清台</span>
-          <button type="button" id="versionTap" title="连续点击 7 次开启开发者模式">v1.4.31</button>
+          <button type="button" id="versionTap" title="连续点击 7 次开启开发者模式">v1.4.33</button>
           <span id="devState">开发者模式未开启</span>
         </div>
         <button type="button" id="devOpenTerm" class="ghost dev-open" hidden>打开 $shell</button>
@@ -301,7 +301,7 @@
     <div class="protocol-list">
       <button data-proto="cross"><b>跨端联机</b><small>APK / 网页，PeerJS 配对码；需要互联网信令</small></button>
       <button data-proto="lan"><b>局域网 / USB-C / 热点</b><small>Wi-Fi、USB 网络共享或手机热点，统一主机 IP 直连</small></button>
-      <button data-proto="usbdata" class="disabled"><b>USB-C 数据</b><small>接口已预留，尚未实现</small></button>
+      <button data-proto="usbdata"><b>USB-C 直连数据</b><small>USB 网络共享 + 自定义 /sync JSON</small></button>
       <button data-proto="bt"><b>蓝牙</b><small>APK↔APK，经典蓝牙 RFCOMM</small></button>
     </div>
     <p class="protocol-note">HTML 版只能用跨端联机；USB/热点/蓝牙需要 APK。</p>
@@ -341,9 +341,9 @@
       <button type="button" id="openUsbNet">USB-C 网络共享设置</button>
       <button type="button" id="openHotspot">Wi-Fi 热点设置</button>
       <button type="button" id="openLocalHotspot">仅局域网热点</button>
-      <button type="button" id="openUsbData">USB-C 数据（接口预留）</button>
+      <button type="button" id="openUsbData">USB-C 直连数据</button>
     </div>
-    <div class="offline-note">无网联机：开启仅局域网热点后，把 SSID/密码给另一台连接，主机开服，另一台输入主机 IP。USB-C 自定义数据/蓝牙/Wi-Fi Direct 走后续原生通道。</div>
+    <div class="offline-note">无网联机：USB-C 直连数据 = USB 网络共享 + 自定义 /sync JSON；仅局域网热点 = 系统 LocalOnlyHotspot。</div>
     <div class="local-hotspot-info" id="localHotspotInfo" hidden></div>
     <div class="lan-scroll">
       <section data-lan-pane="host">
