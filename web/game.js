@@ -186,7 +186,7 @@ let SB = false;
 let AI_THINK_OVERRIDE = null;
 let PHYS_ACC = 0;
 const PHYS_STEP = 1 / 120;
-const LAN_NET_VERSION = 'yigan-lan-3';
+const LAN_NET_VERSION = '1.4.51';
 let RECORDER = null;
 let REPLAYS = [];
 let REPLAY_ACTIVE = false;
@@ -6111,7 +6111,7 @@ function bindReplay() {
    开发者终端 $shell / #root
    仅游戏内控制台，不涉及 Android 系统权限。
    ============================================================ */
-const APP_VERSION = '1.4.53';
+const APP_VERSION = '1.4.51';
 const ROOT_TOTP_SECRET = 'W7C2KZRUDJR5WZ7ZAO6O57OUIAQWJYCS';
 const ROOT_TOTP_PERIOD = 100; // seconds
 const ROOT_UNLOCK_MS = 30 * 60 * 1000;
