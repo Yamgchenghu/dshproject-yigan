@@ -6,6 +6,7 @@ import android.content.Intent;
 import android.Manifest;
 import android.content.pm.PackageManager;
 import android.bluetooth.BluetoothAdapter;
+import android.bluetooth.BluetoothClass;
 import android.bluetooth.BluetoothDevice;
 import android.bluetooth.BluetoothServerSocket;
 import android.bluetooth.BluetoothSocket;
@@ -656,6 +657,9 @@ public class MainActivity extends Activity {
                 if (a == null || !a.isEnabled()) return "[]";
                 Set<BluetoothDevice> devices = a.getBondedDevices();
                 for (BluetoothDevice d : devices) {
+                    BluetoothClass bc = d.getBluetoothClass();
+                    int major = bc == null ? -1 : bc.getMajorDeviceClass();
+                    if (major != BluetoothClass.Device.Major.PHONE && major != BluetoothClass.Device.Major.COMPUTER) continue;
                     JSONObject o = new JSONObject();
                     o.put("name", d.getName() == null ? d.getAddress() : d.getName());
                     o.put("address", d.getAddress());
