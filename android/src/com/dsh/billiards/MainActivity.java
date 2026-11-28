@@ -1,0 +1,415 @@
+package com.dsh.billiards;
+
+import android.app.Activity;
+import android.content.ContentValues;
+import android.content.Intent;
+import android.graphics.Color;
+import android.provider.MediaStore;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Environment;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
+import android.view.View;
+import android.view.Window;
+import android.view.WindowManager;
+import android.webkit.JavascriptInterface;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
+
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import android.util.Base64;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+public class MainActivity extends Activity {
+    private WebView web;
+    private final ExecutorService io = Executors.newCachedThreadPool();
+    private LanHost lanHost;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+
+        Window win = getWindow();
+        win.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        win.setStatusBarColor(Color.rgb(7, 16, 12));
+        win.setNavigationBarColor(Color.rgb(7, 16, 12));
+        if (Build.VERSION.SDK_INT >= 28) {
+            WindowManager.LayoutParams lp = win.getAttributes();
+            lp.layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            win.setAttributes(lp);
+        }
+        hideSystemUi();
+
+        FrameLayout root = new FrameLayout(this);
+        root.setBackgroundColor(Color.rgb(7, 16, 12));
+        web = new WebView(this);
+        web.setBackgroundColor(Color.rgb(7, 16, 12));
+        web.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+        WebSettings s = web.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setAllowFileAccess(true);
+        s.setAllowContentAccess(true);
+        s.setAllowFileAccessFromFileURLs(true);
+        s.setAllowUniversalAccessFromFileURLs(true);
+        s.setMediaPlaybackRequiresUserGesture(false);
+        s.setSupportZoom(false);
+        s.setBuiltInZoomControls(false);
+        s.setDisplayZoomControls(false);
+        s.setTextZoom(100);
+        s.setCacheMode(WebSettings.LOAD_NO_CACHE);
+        s.setLoadWithOverviewMode(false);
+        s.setUseWideViewPort(false);
+        s.setDefaultTextEncodingName("UTF-8");
+        if (Build.VERSION.SDK_INT >= 21) {
+            s.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
+        }
+        web.setVerticalScrollBarEnabled(false);
+        web.setHorizontalScrollBarEnabled(false);
+        web.setLongClickable(false);
+        web.setHapticFeedbackEnabled(false);
+        web.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        web.addJavascriptInterface(new Bridge(), "Android");
+        web.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                Uri u = request.getUrl();
+                String scheme = u.getScheme() == null ? "" : u.getScheme();
+                if (scheme.equals("file") || scheme.equals("about") || scheme.equals("data")) {
+                    return false;
+                }
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW, u));
+                } catch (Exception ignored) {
+                }
+                return true;
+            }
+        });
+        root.addView(web, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        setContentView(root);
+        web.loadUrl("file:///android_asset/index.html");
+    }
+
+    private void hideSystemUi() {
+        View decor = getWindow().getDecorView();
+        decor.setSystemUiVisibility(
+                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                        | View.SYSTEM_UI_FLAG_FULLSCREEN
+                        | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                        | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                        | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                        | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) hideSystemUi();
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (web == null) {
+            super.onBackPressed();
+            return;
+        }
+        web.evaluateJavascript(
+                "(window.appBack?window.appBack():false)", value -> {
+                    if (!"true".equals(value)) {
+                        finish();
+                    }
+                });
+    }
+
+    @Override
+    protected void onPause() {
+        if (web != null) {
+            web.evaluateJavascript("(window.appPause&&window.appPause())", null);
+            web.onPause();
+            web.pauseTimers();
+        }
+        super.onPause();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (web != null) {
+            web.resumeTimers();
+            web.onResume();
+            web.evaluateJavascript("(window.appResume&&window.appResume())", null);
+        }
+        hideSystemUi();
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (lanHost != null) { lanHost.stop(); lanHost = null; }
+        io.shutdownNow();
+        if (web != null) {
+            web.destroy();
+            web = null;
+        }
+        super.onDestroy();
+    }
+
+    static String b64(byte[] data) {
+        return Base64.encodeToString(data, Base64.NO_WRAP);
+    }
+
+    static String b64(String text) {
+        return b64(text.getBytes(StandardCharsets.UTF_8));
+    }
+
+    class Bridge {
+        @JavascriptInterface
+        public void httpPost(String id, String url, String headers, String body) {
+            io.execute(() -> {
+                int status = -1;
+                String text;
+                HttpURLConnection conn = null;
+                try {
+                    URL u = new URL(url);
+                    String scheme = u.getProtocol();
+                    if (!scheme.equals("https") && !scheme.equals("http")) {
+                        throw new IllegalArgumentException("Unsupported scheme");
+                    }
+                    conn = (HttpURLConnection) u.openConnection();
+                    conn.setRequestMethod("POST");
+                    conn.setConnectTimeout(20000);
+                    conn.setReadTimeout(90000);
+                    conn.setDoOutput(true);
+                    conn.setRequestProperty("User-Agent", "YiganQingtai/1.0 Android");
+                    conn.setRequestProperty("Accept-Encoding", "identity");
+                    if (headers != null) {
+                        for (String line : headers.split("\\n")) {
+                            int i = line.indexOf(':');
+                            if (i > 0) {
+                                String k = line.substring(0, i).trim();
+                                String v = line.substring(i + 1).trim();
+                                if (!k.isEmpty() && !v.isEmpty()) conn.setRequestProperty(k, v);
+                            }
+                        }
+                    }
+                    byte[] payload = body == null ? new byte[0] : body.getBytes(StandardCharsets.UTF_8);
+                    conn.setFixedLengthStreamingMode(payload.length);
+                    try (OutputStream os = conn.getOutputStream()) {
+                        os.write(payload);
+                    }
+                    status = conn.getResponseCode();
+                    InputStream in = status >= 400 ? conn.getErrorStream() : conn.getInputStream();
+                    if (in == null) {
+                        text = "";
+                    } else {
+                        try (InputStream is = in; ByteArrayOutputStream bos = new ByteArrayOutputStream()) {
+                            byte[] buf = new byte[8192];
+                            int n;
+                            while ((n = is.read(buf)) != -1) bos.write(buf, 0, n);
+                            text = bos.toString("UTF-8");
+                        }
+                    }
+                } catch (Exception e) {
+                    status = -1;
+                    text = "{\"error\":{\"message\":\"" + escape(e.getMessage() == null ? "network" : e.getMessage()) + "\"}}";
+                } finally {
+                    if (conn != null) conn.disconnect();
+                }
+                final int st = status;
+                final String payload = b64(text);
+                runOnUiThread(() -> {
+                    if (web != null) {
+                        String js = "window.__nativeHttpResult&&window.__nativeHttpResult('"
+                                + id.replaceAll("[^A-Za-z0-9_-]", "") + "'," + st + ",'" + payload + "')";
+                        web.evaluateJavascript(js, null);
+                    }
+                });
+            });
+        }
+
+        @JavascriptInterface
+        public void httpGet(String id, String url, String headers) {
+            io.execute(() -> {
+                int status = -1;
+                String text;
+                HttpURLConnection conn = null;
+                try {
+                    URL u = new URL(url);
+                    String scheme = u.getProtocol();
+                    if (!scheme.equals("https") && !scheme.equals("http")) {
+                        throw new IllegalArgumentException("Unsupported scheme");
+                    }
+                    conn = (HttpURLConnection) u.openConnection();
+                    conn.setRequestMethod("GET");
+                    conn.setConnectTimeout(15000);
+                    conn.setReadTimeout(30000);
+                    conn.setRequestProperty("User-Agent", "YiganQingtai/1.0 Android");
+                    conn.setRequestProperty("Accept-Encoding", "identity");
+                    if (headers != null) {
+                        for (String line : headers.split("\\n")) {
+                            int i = line.indexOf(':');
+                            if (i > 0) {
+                                String k = line.substring(0, i).trim();
+                                String v = line.substring(i + 1).trim();
+                                if (!k.isEmpty() && !v.isEmpty()) conn.setRequestProperty(k, v);
+                            }
+                        }
+                    }
+                    status = conn.getResponseCode();
+                    InputStream in = status >= 400 ? conn.getErrorStream() : conn.getInputStream();
+                    if (in == null) {
+                        text = "";
+                    } else {
+                        try (InputStream is = in; ByteArrayOutputStream bos = new ByteArrayOutputStream()) {
+                            byte[] buf = new byte[8192];
+                            int n;
+                            while ((n = is.read(buf)) != -1) bos.write(buf, 0, n);
+                            text = bos.toString("UTF-8");
+                        }
+                    }
+                } catch (Exception e) {
+                    status = -1;
+                    text = "{\"error\":{\"message\":\"" + escape(e.getMessage() == null ? "network" : e.getMessage()) + "\"}}";
+                } finally {
+                    if (conn != null) conn.disconnect();
+                }
+                final int st = status;
+                final String payload = b64(text);
+                runOnUiThread(() -> {
+                    if (web != null) {
+                        String js = "window.__nativeHttpResult&&window.__nativeHttpResult('"
+                                + id.replaceAll("[^A-Za-z0-9_-]", "") + "'," + st + ",'" + payload + "')";
+                        web.evaluateJavascript(js, null);
+                    }
+                });
+            });
+        }
+
+        @JavascriptInterface
+        public String lanStart(int port) {
+            if (lanHost == null) lanHost = new LanHost();
+            return lanHost.start(port);
+        }
+
+        @JavascriptInterface
+        public String lanPoll() {
+            return lanHost == null ? "[]" : lanHost.poll();
+        }
+
+        @JavascriptInterface
+        public void lanReply(String id, String body) {
+            if (lanHost != null) lanHost.reply(id, body);
+        }
+
+        @JavascriptInterface
+        public void lanStop() {
+            if (lanHost != null) {
+                lanHost.stop();
+                lanHost = null;
+            }
+        }
+
+        @JavascriptInterface
+        public String loadPrefs() {
+            try {
+                return getSharedPreferences("yigan", MODE_PRIVATE).getString("settings", "");
+            } catch (Exception e) {
+                return "";
+            }
+        }
+
+        @JavascriptInterface
+        public void savePrefs(String json) {
+            try {
+                getSharedPreferences("yigan", MODE_PRIVATE).edit().putString("settings", json).apply();
+            } catch (Exception ignored) {
+            }
+        }
+
+        @JavascriptInterface
+        public String saveReplay(String name, String content) {
+            if (name == null || name.isEmpty()) name = "yigan-replay.json";
+            int cut = name.lastIndexOf('.');
+            String stem = cut > 0 ? name.substring(0, cut) : name;
+            String ext = cut > 0 ? name.substring(cut) : ".json";
+            stem = stem.replaceAll("[^A-Za-z0-9._-]", "_");
+            String safe = stem + ext;
+            try {
+                byte[] bytes = content.getBytes(StandardCharsets.UTF_8);
+                if (Build.VERSION.SDK_INT >= 29) {
+                    ContentValues cv = new ContentValues();
+                    cv.put(MediaStore.MediaColumns.DISPLAY_NAME, safe);
+                    cv.put(MediaStore.MediaColumns.MIME_TYPE, "application/json");
+                    cv.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/DSH-Go");
+                    Uri uri = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
+                    if (uri == null) return "ERR:无法创建下载文件";
+                    try (OutputStream os = getContentResolver().openOutputStream(uri)) {
+                        if (os == null) return "ERR:无法写入下载文件";
+                        os.write(bytes);
+                    }
+                    return "Download/DSH-Go/" + safe;
+                }
+                File dir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "DSH-Go");
+                if (!dir.exists() && !dir.mkdirs()) return "ERR:无法创建目录";
+                File f = new File(dir, safe);
+                try (FileOutputStream fos = new FileOutputStream(f)) {
+                    fos.write(bytes);
+                }
+                return f.getAbsolutePath();
+            } catch (Exception e) {
+                return "ERR:" + e.getMessage();
+            }
+        }
+
+        @JavascriptInterface
+        public void vibrate(int ms) {
+            try {
+                Vibrator v = (Vibrator) getSystemService(VIBRATOR_SERVICE);
+                if (v == null || !v.hasVibrator()) return;
+                if (Build.VERSION.SDK_INT >= 26) {
+                    v.vibrate(VibrationEffect.createOneShot(Math.max(1, Math.min(ms, 120)),
+                            VibrationEffect.DEFAULT_AMPLITUDE));
+                } else {
+                    v.vibrate(Math.max(1, Math.min(ms, 120)));
+                }
+            } catch (Exception ignored) {
+            }
+        }
+
+        @JavascriptInterface
+        public void exit() {
+            runOnUiThread(() -> finish());
+        }
+    }
+
+    static String escape(String s) {
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            switch (c) {
+                case '"': b.append("\\\""); break;
+                case '\\': b.append("\\\\"); break;
+                case '\n': b.append("\\n"); break;
+                case '\r': b.append("\\r"); break;
+                default:
+                    if (c < 0x20) b.append(String.format("\\u%04x", (int) c));
+                    else b.append(c);
+            }
+        }
+        return b.toString();
+    }
+}

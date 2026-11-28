@@ -1,0 +1,11 @@
+build/
+buildtest/
+dist/
+node_modules/
+tools/
+shots/
+.github.key
+*.keystore
+*.apk
+*.idsig
+.DS_Store
