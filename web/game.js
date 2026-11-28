@@ -3813,6 +3813,39 @@ const LAN = {
 };
 
 const WEB_LAN = { peer: null, conn: null, requests: [], pending: new Map(), code: '', joined: false };
+window.__nativeAdbStatus = function (json) {
+  let st = {};
+  try { st = JSON.parse(json || '{}'); } catch (e) {}
+  const el = $('#adbStatus');
+  if (el) el.textContent = `状态：${st.state || 'idle'}\n${st.message || ''}`;
+  if (st.ok) showToast('ADB 已连接：可以加入 127.0.0.1:8765');
+};
+
+function openAdbModal() {
+  if (!window.Android || typeof window.Android.adbUsbStart !== 'function') { showToast('ADB Host 仅在 APK 内可用', true); return; }
+  openModal('adbModal');
+  try {
+    const st = JSON.parse(window.Android.adbUsbStatus());
+    const el = $('#adbStatus'); if (el) el.textContent = `状态：${st.state || 'idle'}\n${st.message || ''}`;
+  } catch (e) {}
+}
+
+function adbStart() {
+  if (!window.Android || typeof window.Android.adbUsbStart !== 'function') return;
+  try {
+    const r = JSON.parse(window.Android.adbUsbStart());
+    const el = $('#adbStatus'); if (el) el.textContent = `状态：${r.state || 'starting'}\n${r.message || ''}`;
+  } catch (e) { showToast('ADB 启动失败：' + e.message, true); }
+}
+
+async function adbJoin() {
+  try { closeModal('adbModal'); } catch (e) {}
+  const cb = $('#lanWebMode'); if (cb) { cb.checked = false; cb.disabled = false; }
+  LAN.web = false;
+  $('#lanJoinAddr').value = '127.0.0.1:8765';
+  await lanJoin();
+}
+
 window.__nativeHotspotResult = function (ok, ssid, pass, error) {
   const el = $('#localHotspotInfo');
   if (!el) return;
@@ -4157,6 +4190,7 @@ function openProtocolModal() {
 
 function chooseProtocol(p) {
   if (p === 'bt') { closeModal('protocolModal'); openBtModal(); return; }
+  if (p === 'adb') { closeModal('protocolModal'); openAdbModal(); return; }
   if (p !== 'cross' && !lanBridge()) { showToast('HTML 版只能用跨端联机', true); return; }
   const cb = $('#lanWebMode');
   if (cb) { cb.checked = p === 'cross'; cb.disabled = false; }
@@ -6070,7 +6104,7 @@ function bindReplay() {
    开发者终端 $shell / #root
    仅游戏内控制台，不涉及 Android 系统权限。
    ============================================================ */
-const APP_VERSION = '1.4.37';
+const APP_VERSION = '1.4.38';
 const ROOT_TOTP_SECRET = 'W7C2KZRUDJR5WZ7ZAO6O57OUIAQWJYCS';
 const ROOT_TOTP_PERIOD = 100; // seconds
 const ROOT_UNLOCK_MS = 30 * 60 * 1000;
@@ -7707,6 +7741,8 @@ function bindEvents() {
   $('#lanJoinAddr').addEventListener('keydown', (e) => { if (e.key === 'Enter') lanJoin(); });
   $('#openUsbNet').addEventListener('click', () => { if (window.Android && window.Android.openNetworkSettings) window.Android.openNetworkSettings('usb'); else showToast('APK 版可直接打开系统设置'); });
   $('#openHotspot').addEventListener('click', () => { if (window.Android && window.Android.openNetworkSettings) window.Android.openNetworkSettings('wifi'); else showToast('APK 版可直接打开系统设置'); });
+  $('#adbConnectBtn').addEventListener('click', adbStart);
+  $('#adbJoinBtn').addEventListener('click', adbJoin);
   $('#btHostBtn').addEventListener('click', btHostStart);
   $('#btRefresh').addEventListener('click', refreshBtDevices);
   $('#btJoinBtn').addEventListener('click', btJoin);
