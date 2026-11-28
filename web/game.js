@@ -4430,13 +4430,9 @@ function replayThinkingEnglish(replay) {
 }
 
 function updateReplayThinkLayout() {
-  const panel = $('#replayThinkPanel');
-  const visible = !!(REPLAY_ACTIVE && panel && !panel.hidden && REPLAY_THINK_MODE && REPLAY_THINK_MODE !== 'hide');
-  let reserve = 0;
-  if (visible) {
-    const r = panel.getBoundingClientRect();
-    reserve = Math.min(380, Math.max(190, (r.width || 300) + 22));
-  }
+  const active = !!(REPLAY_ACTIVE && REPLAY_THINK_MODE && REPLAY_THINK_MODE !== 'hide');
+  const w = window.innerWidth || 800;
+  const reserve = active ? Math.min(380, Math.max(190, Math.min(330, w * 0.42) + 22)) : 0;
   if (reserve !== REPLAY_THINK_RESERVE) {
     REPLAY_THINK_RESERVE = reserve;
     resizeCanvas();
@@ -4455,6 +4451,7 @@ function beginReplayThinking(replay) {
   REPLAY_THINK_CACHE = new Map();
   const calls = replayAllApiCalls(replay).filter((c) => c.reasoning);
   if (!calls.length) { hideReplayThinkUI(); return; }
+  updateReplayThinkLayout();
   const prompt = $('#replayThinkPrompt');
   const text = $('#replayThinkPromptText');
   if (!prompt) return;
@@ -4535,6 +4532,9 @@ function openReplay() {
   aiToken++;
   if (G && G.aiThinking) G.aiThinking = false;
   const welcomeWasOpen = $('#welcome').classList.contains('show');
+  clearTimeout(toastTimer);
+  const toastEl = $('#toast');
+  if (toastEl) toastEl.classList.remove('show');
   REPLAY_LIVE = { G, paused, base: null, welcomeWasOpen };
   hideWelcome();
   REPLAY_STATE = {
@@ -4653,7 +4653,7 @@ function replayShowSnapshot(snap) {
   if (!g) return;
   G = g;
   paused = true;
-  tableCache = null;
+  // Keep the table cache across replay steps; only the balls/log change.
 }
 
 function replayShowFrame(frame) {
@@ -4790,6 +4790,7 @@ function replayShowShot(i, animate, done) {
   $('#replayCounter').textContent = `${i < 0 ? 0 : i + 1} / ${segs.length}`;
   replayRenderInfo();
   replayRenderTrace();
+  replayRenderCaption();
   renderReplayThinking();
   replayUpdateControls();
   if (i < 0) {
@@ -4933,6 +4934,22 @@ function replayBallLabel(b, mode) {
   return b.num ? `${b.num} 号` : (b.type || '球');
 }
 
+function replayRenderCaption() {
+  const el = $('#replayCaption');
+  if (!el || !REPLAY_STATE) return;
+  const i = REPLAY_STATE.index;
+  if (i < 0) { el.textContent = '开球前 · 按播放看这局怎么打'; return; }
+  const seg = (REPLAY_STATE.segments || [])[i];
+  if (!seg) { el.textContent = ''; return; }
+  if (seg.type === 'sandbox') {
+    const total = (seg.shot.sandbox || []).length;
+    el.textContent = `沙箱试打 ${seg.ordinal + 1}/${total} · ${seg.color ? seg.color.name : ''}色 · 不是正式击球`;
+  } else {
+    const name = (REPLAY_STATE.replay.players && REPLAY_STATE.replay.players[seg.shot.player]) ? REPLAY_STATE.replay.players[seg.shot.player].name : seg.shot.playerName;
+    el.textContent = `第 ${seg.shotIndex + 1} 杆 · ${name} 正式击球`;
+  }
+}
+
 function replayRenderInfo() {
   if (!REPLAY_STATE) return;
   const el = $('#replayInfo');
@@ -4955,20 +4972,23 @@ function replayRenderInfo() {
     const total = (seg.shot.sandbox || []).length;
     const potted = (r.potted || []).filter((b) => b.id !== 0).map((b) => replayBallLabel(b, replay.mode)).join('、') || '无';
     const first = r.first ? replayBallLabel(r.first, replay.mode) : '未碰球';
-    el.innerHTML = `<div class="ri-shot" style="color:${seg.color ? seg.color.color : 'var(--gold)'}">沙箱 ${seg.ordinal + 1} / ${total} · ${seg.color ? seg.color.name : ''}色 · 第 ${shotNo} 杆 AI 思考</div>
-      <div class="ri-row">输入杆：角度 <b>${sb.shot ? sb.shot.angleDeg : '—'}°</b> · 力度 <b>${sb.shot ? sb.shot.power : '—'}%</b></div>
-      <div class="ri-row">推演首碰：<b>${esc(String(first))}</b> · 推演进球：<b>${esc(potted)}</b></div>
-      <div class="ri-row">${r.cuePotted ? '白球落袋 · ' : ''}${r.foul ? '犯规：' + esc(r.foulReason || '') : '无犯规'} · 下一回合 P${r.nextPlayer ?? '—'}</div>
-      <div class="ri-row" style="color:#7f9488">这是沙箱推演，不是正式落子。</div>`;
+    const nextName = (replay.players && replay.players[r.nextPlayer]) ? replay.players[r.nextPlayer].name : '—';
+    el.innerHTML = `<div class="ri-shot" style="color:${seg.color ? seg.color.color : 'var(--gold)'}">沙箱试打 ${seg.ordinal + 1} / ${total} · ${seg.color ? seg.color.name : ''}色 · 第 ${shotNo} 杆</div>
+      <div class="ri-row"><b>这是 AI 在试打，不是正式击球。</b></div>
+      <div class="ri-row">输入：角度 <b>${sb.shot ? sb.shot.angleDeg : '—'}°</b> · 力度 <b>${sb.shot ? sb.shot.power : '—'}%</b></div>
+      <div class="ri-row">试打结果：首碰 <b>${esc(String(first))}</b> · 进球 <b>${esc(potted)}</b></div>
+      <div class="ri-row">${r.cuePotted ? '白球落袋 · ' : ''}${r.foul ? '犯规：' + esc(r.foulReason || '') : '无犯规'} · 下一位 <b>${esc(String(nextName))}</b></div>`;
     return;
   }
   const s = seg.shot;
   const p = (replay.players && replay.players[s.player]) ? replay.players[s.player].name : s.playerName;
   const potted = (s.potted || []).map((b) => replayBallLabel(b, replay.mode)).join('、') || '无';
-  el.innerHTML = `<div class="ri-shot">第 ${seg.shotIndex + 1} / ${shots.length} 杆 · ${esc(p)}</div>
+  const nextName = (s.current != null && replay.players && replay.players[s.current]) ? replay.players[s.current].name : '—';
+  const winnerName = s.winner != null ? ((replay.players[s.winner] || {}).name || ('P' + s.winner)) : '';
+  el.innerHTML = `<div class="ri-shot">正式击球 · 第 ${seg.shotIndex + 1} / ${shots.length} 杆 · ${esc(p)}</div>
     <div class="ri-row">角度 <b>${s.angle == null ? '—' : (s.angle * 180 / Math.PI).toFixed(1) + '°'}</b> · 力度 <b>${Math.round((s.power || 0) * 100)}%</b></div>
     <div class="ri-row">首碰：<b>${s.first ? replayBallLabel(s.first, replay.mode) : '未碰球'}</b> · 入袋：<b>${esc(String(potted))}</b></div>
-    <div class="ri-row">${s.cuePotted ? '白球落袋 · ' : ''}${s.foul ? '犯规：' + esc(s.foul) : '无犯规'}${s.winner != null ? ' · 胜者：' + esc((replay.players[s.winner] || {}).name || ('P' + s.winner)) : ''}</div>`;
+    <div class="ri-row">${s.cuePotted ? '白球落袋 · ' : ''}${s.foul ? '犯规：' + esc(s.foul) : '无犯规'}${winnerName ? ' · 胜者：' + esc(winnerName) : ' · 下一位：' + esc(String(nextName))}</div>`;
 }
 
 function replayRenderTrace() {
@@ -4976,7 +4996,7 @@ function replayRenderTrace() {
   const el = $('#replayTrace');
   const i = REPLAY_STATE.index;
   if (i < 0) {
-    el.innerHTML = '<div class="replay-empty">播放开始后显示本杆大模型决策与沙箱记录。</div>';
+    el.innerHTML = '<div class="replay-empty">点播放后，这里会说明每杆是谁打的、AI 怎么选、沙箱试打结果。</div>';
     return;
   }
   const replay = REPLAY_STATE.replay;
@@ -4990,29 +5010,35 @@ function replayRenderTrace() {
   for (const ev of ai) {
     if (!ev) continue;
     if (ev.type === 'decision') {
-      parts.push(`<div class="rt-line rt-ai">第 ${ev.call || '?'} 次判断 · try=${ev.try ? 'true' : 'false'} · angle=${Number.isFinite(ev.angle) ? ev.angle.toFixed(1) : '—'} · power=${Number.isFinite(ev.power) ? Math.round((ev.power > 1 ? ev.power / 100 : ev.power) * 100) : '—'}${ev.reason ? ' · ' + esc(ev.reason) : ''}${ev.sandbox ? ` · 沙箱 ${ev.sandbox.used}/${ev.sandbox.limit}` : ''}</div>`);
+      const act = ev.try ? '要求沙箱试打' : '直接执行';
+      parts.push(`<div class="rt-line rt-ai">第 ${ev.call || '?'} 次判断 · ${act} · 角度 ${Number.isFinite(ev.angle) ? ev.angle.toFixed(1) : '—'}° · 力度 ${Number.isFinite(ev.power) ? Math.round((ev.power > 1 ? ev.power / 100 : ev.power) * 100) : '—'}%${ev.reason ? ' · ' + esc(ev.reason) : ''}${ev.sandbox ? ` · 已用沙箱 ${ev.sandbox.used}/${ev.sandbox.limit}` : ''}</div>`);
     } else if (ev.type === 'final') {
-      parts.push(`<div class="rt-line rt-ai">最终（${esc(ev.source)}）· angle=${Number.isFinite(ev.angle) ? (ev.angle * 180 / Math.PI).toFixed(1) + '°' : '—'} · power=${Math.round((ev.power || 0) * 100)}%${ev.reason ? ' · ' + esc(ev.reason) : ''}</div>`);
+      const src = String(ev.source || '').startsWith('api:') ? '大模型最终选择' : (ev.source === 'local-fallback' ? '大模型失败，本地接管' : '本地算法最终选择');
+      parts.push(`<div class="rt-line rt-ai">${src} · 角度 ${Number.isFinite(ev.angle) ? (ev.angle * 180 / Math.PI).toFixed(1) + '°' : '—'} · 力度 ${Math.round((ev.power || 0) * 100)}%${ev.reason ? ' · ' + esc(ev.reason) : ''}</div>`);
     } else if (ev.type === 'error' || ev.type === 'invalid') {
-      parts.push(`<div class="rt-line rt-err">${ev.type === 'invalid' ? '非法输出' : '模型错误'}：${esc(ev.error || '')}</div>`);
+      parts.push(`<div class="rt-line rt-err">${ev.type === 'invalid' ? '输出不合法' : '模型错误'}：${esc(ev.error || '')}</div>`);
     } else if (ev.type === 'limit') {
-      parts.push(`<div class="rt-line rt-err">沙箱已到上限 ${ev.limit}：不能再跑，要求 try=false。</div>`);
+      parts.push(`<div class="rt-line rt-err">沙箱已到上限 ${ev.limit} 次，这一杆不能再试打。</div>`);
     }
   }
   if (showSandbox) {
+    const legend = SANDBOX_TINTS.map((c, n) => `<span style="color:${c.color}">● ${c.name}</span>`).join(' ');
+    parts.push(`<div class="rt-line rt-legend">沙箱颜色：${legend} · 每种颜色代表一次试打</div>`);
     for (let sj = 0; sj < sandbox.length; sj++) {
       const ev = sandbox[sj];
       const color = SANDBOX_TINTS[sj % SANDBOX_TINTS.length];
       const r = ev.result || {};
       const first = r.first ? replayBallLabel(r.first, replay.mode) : '未碰球';
       const potted = (r.potted || []).filter((b) => b.id !== 0).map((b) => replayBallLabel(b, replay.mode)).join('、') || '无';
-      parts.push(`<div class="rt-line rt-sb" style="color:${color.color}">${color.name}色沙箱 · ${ev.used}/${ev.limit} · ${ev.shot ? ev.shot.angleDeg + '° / ' + ev.shot.power + '%' : ''} → 首碰 ${esc(String(first))} · 进球 ${esc(potted)}${r.cuePotted ? ' · 白球落袋' : ''}${r.foul ? ' · 犯规 ' + esc(r.foulReason || '') : ''} · 下一位 P${r.nextPlayer}</div>`);
+      const nextName = (replay.players && replay.players[r.nextPlayer]) ? replay.players[r.nextPlayer].name : '—';
+      parts.push(`<div class="rt-line rt-sb" style="color:${color.color}">${color.name}色沙箱 #${sj + 1} · ${ev.shot ? ev.shot.angleDeg + '° / ' + ev.shot.power + '%' : ''} → 首碰 ${esc(String(first))} · 进球 ${esc(potted)}${r.cuePotted ? ' · 白球落袋' : ''}${r.foul ? ' · 犯规 ' + esc(r.foulReason || '') : ''} · 下一位 ${esc(String(nextName))}</div>`);
     }
   }
   if (!parts.length) {
-    el.innerHTML = `<div class="replay-empty">本杆无大模型决策${showSandbox ? '或沙箱操作' : '；切到“对局+沙箱”看思考记录'}。</div>`;
+    const who = replay.players && replay.players[s.player] ? replay.players[s.player].name : s.playerName;
+    el.innerHTML = `<div class="replay-empty">这杆由 ${esc(who || '本地 AI')} 计算，没有调用大模型${showSandbox ? '，也没有沙箱试打' : '；切到“对局+沙箱”可看沙箱记录'}。</div>`;
   } else {
-    el.innerHTML = `<div class="rt-head">${showSandbox ? '大模型决策 + 沙箱' : '大模型决策'}</div>` + parts.join('');
+    el.innerHTML = `<div class="rt-head">${showSandbox ? '这杆 AI 怎么选 · 含沙箱试打' : '这杆 AI 怎么选'}</div>` + parts.join('');
   }
 }
 
@@ -5144,7 +5170,7 @@ function bindReplay() {
    开发者终端 $shell / #root
    仅游戏内控制台，不涉及 Android 系统权限。
    ============================================================ */
-const APP_VERSION = '1.4.14';
+const APP_VERSION = '1.4.15';
 const ROOT_TOTP_SECRET = 'W7C2KZRUDJR5WZ7ZAO6O57OUIAQWJYCS';
 const ROOT_TOTP_PERIOD = 100; // seconds
 const ROOT_UNLOCK_MS = 30 * 60 * 1000;

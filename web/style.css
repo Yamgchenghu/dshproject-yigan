@@ -859,3 +859,12 @@ body.replay-mode .replay-top{flex:0 0 auto}
 #welcomeReplay{min-width:64px}
 #replayGuide{height:25px;padding:0 9px;font-size:9px;color:#9fb2a5;border:1px solid rgba(255,255,255,.1);border-radius:4px;background:#111a14}
 #replayGuide.active{color:#9fe1ea;border-color:rgba(126,224,236,.35);background:rgba(126,224,236,.08)}
+.replay-caption{
+  position:absolute;top:46px;left:50%;transform:translateX(-50%);z-index:28;
+  pointer-events:none;padding:4px 10px;border-radius:20px;
+  background:rgba(7,15,11,.82);border:1px solid rgba(227,193,115,.18);
+  color:#c9d8cd;font-size:9px;letter-spacing:.02em;white-space:nowrap;
+  max-width:calc(100% - 24px);overflow:hidden;text-overflow:ellipsis;
+}
+.rt-line.rt-legend{color:#84998c;font-size:8px;line-height:1.6;border-top:1px solid rgba(255,255,255,.06);padding-top:3px;margin-top:2px}
+.replay-caption{font-weight:500}
