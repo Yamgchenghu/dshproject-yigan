@@ -24,6 +24,10 @@ public sealed class Bridge
     private readonly UsbTunnel _usb;
     private readonly HttpClient _http;
     private readonly StringBuilder _log = new StringBuilder();
+    private Action<string> _sink;
+
+    /// <summary>原生 → 页面的脚本注入通道（由 MainWindow 设置）。</summary>
+    public void SetSink(Action<string> sink) => _sink = sink;
 
     public Bridge(MainWindow win)
     {
@@ -63,6 +67,16 @@ public sealed class Bridge
     public void LanReply(string id, string body) => _lan.Reply(id, body);
     public void LanStop() => _lan.Stop();
     public string LanStatus() => _lan.Status();
+
+    /// <summary>局域网自动发现（与 APK discoverHost 一致），结果异步回调 __nativeDiscoveryResult。</summary>
+    public string DiscoverHost()
+    {
+        return Discovery.Start((ok, ip, port, error) =>
+        {
+            _sink?.Invoke("window.__nativeDiscoveryResult&&window.__nativeDiscoveryResult(" +
+                (ok ? "true" : "false") + "," + Json.Str(ip ?? "") + "," + port + "," + Json.Str(error ?? "") + ");");
+        });
+    }
 
     // ---------- 网络设置 / 窗口 ----------
     public void OpenNetworkSettings(string mode)

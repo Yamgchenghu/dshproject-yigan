@@ -23,10 +23,16 @@ public sealed class LanHost
     private readonly Dictionary<string, Request> _waiting = new Dictionary<string, Request>();
     private TcpListener _listener;
     private Thread _acceptThread;
+    private UdpClient _discovery;
+    private Thread _discoveryThread;
     private int _seq;
     private int _port;
     private volatile bool _running;
     private string _webRoot;
+
+    /// <summary>与 APK LanHost.java 一致的 UDP 发现端口与探测口令。</summary>
+    public const int DiscoveryPort = 8767;
+    public const string DiscoveryProbe = "YIGAN_DISCOVER";
 
 
     private sealed class Request
@@ -54,6 +60,7 @@ public sealed class LanHost
             _running = true;
             _acceptThread = new Thread(AcceptLoop) { IsBackground = true, Name = "yigan-lan-accept" };
             _acceptThread.Start();
+            StartDiscovery();
 
             var ips = NetInfo.LocalIps();
             var sb = new StringBuilder();
@@ -73,6 +80,51 @@ public sealed class LanHost
         {
             Stop();
             return "{\"ok\":false,\"error\":" + Json.Str(e.Message ?? "无法开服") + "}";
+        }
+    }
+
+    /// <summary>UDP 发现应答：监听 8767，收到 YIGAN_DISCOVER 就回 {"service":"yigan","port":N}。
+    /// 与 APK LanHost.startDiscovery() 完全一致，因此安卓的“自动发现主机”能直接找到 EXE。</summary>
+    private void StartDiscovery()
+    {
+        try
+        {
+            var udp = new UdpClient();
+            udp.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
+            udp.Client.Bind(new IPEndPoint(IPAddress.Any, DiscoveryPort));
+            udp.EnableBroadcast = true;
+            _discovery = udp;
+            int httpPort = _port;
+            _discoveryThread = new Thread(() =>
+            {
+                var remote = new IPEndPoint(IPAddress.Any, 0);
+                while (_running)
+                {
+                    try
+                    {
+                        var data = udp.Receive(ref remote);
+                        var msg = System.Text.Encoding.UTF8.GetString(data);
+                        if (msg.StartsWith(DiscoveryProbe, StringComparison.Ordinal))
+                        {
+                            var reply = System.Text.Encoding.UTF8.GetBytes(
+                                "{\"service\":\"yigan\",\"port\":" + httpPort + "}");
+                            udp.Send(reply, reply.Length, remote);
+                        }
+                    }
+                    catch
+                    {
+                        if (!_running) break;
+                    }
+                }
+            })
+            { IsBackground = true, Name = "yigan-lan-discovery" };
+            _discoveryThread.Start();
+        }
+        catch
+        {
+            // 8767 被占用（例如另一个 EXE 已开服）时静默降级：手动输 IP 仍然可用
+            _discovery = null;
+            _discoveryThread = null;
         }
     }
 
@@ -131,6 +183,9 @@ public sealed class LanHost
         _running = false;
         try { _listener?.Stop(); } catch { }
         _listener = null;
+        try { _discovery?.Close(); } catch { }
+        _discovery = null;
+        _discoveryThread = null;
         List<Request> pending;
         lock (_gate)
         {

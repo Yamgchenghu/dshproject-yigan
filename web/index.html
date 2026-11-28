@@ -40,6 +40,7 @@
     <div class="hand-hint" id="handHint">拖动白球，放到合适的位置</div>
     <button class="free-ball-btn" id="freeBallBtn" hidden>摆白球</button>
     <div class="room-badge" id="roomBadge" hidden></div>
+    <div class="sim-notice" id="simNotice" hidden>演算中 · 最终以回合方结果为准</div>
 
     <div class="cue-dock" id="cueDock" aria-label="球杆控制">
       <div class="dock-top">
@@ -240,7 +241,7 @@
         <h3>关于</h3>
         <div class="about-row">
           <span>一杆清台</span>
-          <button type="button" id="versionTap" title="连续点击 7 次开启开发者模式">v1.4.33</button>
+          <button type="button" id="versionTap" title="连续点击 7 次开启开发者模式">v1.4.37</button>
           <span id="devState">开发者模式未开启</span>
         </div>
         <button type="button" id="devOpenTerm" class="ghost dev-open" hidden>打开 $shell</button>
@@ -301,11 +302,23 @@
     <div class="protocol-list">
       <button data-proto="cross"><b>跨端联机</b><small>APK / 网页，PeerJS 配对码；需要互联网信令</small></button>
       <button data-proto="lan"><b>局域网 / USB-C / 热点</b><small>Wi-Fi、USB 网络共享或手机热点，统一主机 IP 直连</small></button>
-      <button data-proto="usbdata"><b>USB-C 直连数据</b><small>USB 网络共享 + 自定义 /sync JSON</small></button>
+      <button data-proto="adb"><b>USB-C ADB 隧道</b><small>数据线直连：EXE 用 adb 转发 127.0.0.1:8765</small></button>
       <button data-proto="bt"><b>蓝牙</b><small>经典蓝牙 RFCOMM，APK↔APK / APK↔EXE</small></button>
-      <button data-proto="adb"><b>ADB 连接 APK</b><small>EXE→APK，USB 或无线 ADB；需要 adb.exe</small></button>
     </div>
     <p class="protocol-note" id="protocolNote">HTML 版只能用跨端联机；USB/热点/蓝牙需要 APK。</p>
+  </div>
+</div>
+
+<div class="overlay" id="adbModal">
+  <div class="modal protocol-modal">
+    <div class="modal-head"><div><div class="eyebrow">USB TUNNEL</div><h2>ADB 隧道联机</h2></div><button class="x" data-close="adbModal">✕</button></div>
+    <div class="protocol-list">
+      <button id="adbHostBtn"><b>电脑开服（手机加入）</b><small>EXE 开服后 adb reverse，手机连 127.0.0.1:8765</small></button>
+      <button id="adbJoinBtn"><b>加入手机房间</b><small>手机开服后 adb forward，电脑连 127.0.0.1:8765</small></button>
+      <div class="bt-status" id="adbStatus">未检测</div>
+      <div class="field-row"><button class="ghost" id="adbRefresh">刷新状态</button></div>
+    </div>
+    <p class="protocol-note">需要电脑安装 Android Platform Tools（adb.exe）并在手机上开启「USB 调试」。数据走 USB 线，不经过 Wi-Fi。</p>
   </div>
 </div>
 
@@ -315,7 +328,6 @@
     <div class="protocol-list">
       <button id="btHostBtn"><b>作为房主</b><small>开启蓝牙房，等待另一台 APK 加入</small></button>
       <div class="bt-status" id="btStatus">未连接</div>
-      <div class="bt-status" id="btAdapterInfo" hidden></div>
       <label class="field"><span>已配对设备</span><select id="btDevices"></select></label>
       <div class="field-row">
         <button class="ghost" id="btRefresh">刷新设备</button>
@@ -327,15 +339,11 @@
   </div>
 </div>
 
-<div class="overlay" id="adbModal">
+<div class="overlay" id="versionWarnModal">
   <div class="modal protocol-modal">
-    <div class="modal-head"><div><div class="eyebrow">ADB TUNNEL</div><h2>ADB 联机</h2></div><button class="x" data-close="adbModal">✕</button></div>
-    <div class="protocol-list">
-      <button id="adbJoinBtn"><b>EXE 加入 APK 房主</b><small>adb forward，把手机 8765 映射到电脑 127.0.0.1:8765</small></button>
-      <div class="bt-status" id="adbStatus">未检测</div>
-      <button class="ghost" id="adbRefresh">刷新 ADB 状态</button>
-    </div>
-    <p class="protocol-note">只做 EXE→APK：先在 APK 开服，再用数据线/无线 ADB 让 EXE 加入。需要电脑安装 Android Platform Tools（adb.exe），手机开启 USB 调试或无线调试并授权。APK→EXE 方向不做。</p>
+    <div class="modal-head"><div><div class="eyebrow">VERSION</div><h2>版本不一致</h2></div><button class="x" data-close="versionWarnModal">✕</button></div>
+    <p class="protocol-note" id="versionWarnText"></p>
+    <div class="modal-actions"><button class="primary" data-close="versionWarnModal">知道了，继续</button></div>
   </div>
 </div>
 
@@ -355,11 +363,9 @@
       <button type="button" id="openUsbNet">USB-C 网络共享设置</button>
       <button type="button" id="openHotspot">Wi-Fi 热点设置</button>
       <button type="button" id="openLocalHotspot">仅局域网热点</button>
-      <button type="button" id="openUsbData">USB-C 直连数据</button>
     </div>
-    <div class="offline-note">无网联机：USB-C 直连数据 = USB 网络共享 + 自定义 /sync JSON；仅局域网热点 = 系统 LocalOnlyHotspot。</div>
+    <div class="offline-note">无网联机：USB 网络共享/局域网/仅局域网热点统一走主机 IP；USB 裸数据接口已移除。</div>
     <div class="local-hotspot-info" id="localHotspotInfo" hidden></div>
-    <div class="lan-usb" id="lanUsbRow" hidden><div class="lan-usb-info" id="lanUsbInfo">USB-C 直连数据</div></div>
     <div class="lan-scroll">
       <section data-lan-pane="host">
         <p class="lan-lead">同一 Wi-Fi 下开一个房间，朋友输入地址加入。房主先手。</p>
@@ -374,6 +380,8 @@
       </section>
       <section data-lan-pane="join" hidden>
         <p class="lan-lead">输入房主屏幕上显示的地址。</p>
+        <button id="lanDiscover" class="ghost">自动发现主机（不用输 IP）</button>
+        <div class="lan-status" id="lanDiscoverStatus">未检测</div>
         <label class="field"><span id="lanJoinLabel">主机地址</span><input id="lanJoinAddr" placeholder="192.168.1.10:8765" autocomplete="off" spellcheck="false"></label>
         <label class="field"><span>你的名字</span><input id="lanJoinName" value="远程玩家" maxlength="12" autocomplete="off"></label>
         <button id="lanJoinBtn" class="primary">连接服务器</button>

@@ -136,13 +136,32 @@ EXE 把 C# 的 `Bridge` 暴露成与 APK 同名的 `window.Android`，因此 `we
 
 ## 五、版本号约定
 
-- APK：`APP_VERSION`，如 `1.4.33`
-- EXE：`{APK 版本}.{EXE 修改次数}`，如 `1.4.33.1`
+- APK：`APP_VERSION`，如 `1.4.37`
+- EXE：`{APK 版本}.{EXE 修改次数}`，如 `1.4.37.1`
 - 联机校验只看 `netVersion`（`yigan-lan-3`），不看 `appVersion`，所以 EXE 的小版本升级不会破坏与 APK 的互通
 
-## ADB 隧道（仅 EXE→APK）
+## 六、USB-C ADB 隧道
 
-- EXE 使用 `adb forward tcp:8765 tcp:8765`，把手机 APK 房主的 8765 映射到电脑 `127.0.0.1:8765`。
-- EXE 随后走普通 `/sync` HTTP 加入，因此 APK 房主不需要改代码。
-- 前置：电脑有 `adb.exe`，手机开启 USB 调试或无线调试并授权；无线调试需先自行 `adb connect`。
-- 不做 APK→EXE 方向。
+数据线直连，不经过 Wi-Fi：EXE 用 `adb` 把 TCP 8765 接到手机，之后仍是同一套 `/sync` JSON。
+
+### EXE 加入手机房间（forward）
+- 手机开服 → EXE 执行 `adb forward tcp:8765 tcp:8765` → EXE 连 `127.0.0.1:8765`。
+- 手机端无需改动。
+
+### 手机加入 EXE 房间（reverse）
+- EXE 开服 → EXE 执行 `adb reverse tcp:8765 tcp:8765` → 手机连 `127.0.0.1:8765`。
+
+### 前置条件
+- 电脑有 `adb.exe`（Android Platform Tools），也可放在 EXE 同级目录。
+- 手机开启「USB 调试」并授权本机；无线调试需先自行 `adb connect`。
+- 未检测到 adb 时，协议菜单里的「USB-C ADB 隧道」置灰并给出原因。
+
+---
+
+## 七、局域网自动发现（1.4.37+）
+
+- 端口：UDP **8767**。
+- 探测：客机向 `255.255.255.255:8767` 广播 `YIGAN_DISCOVER`，最多 12 轮、每轮等 1.2 秒。
+- 应答：主机回 `{"service":"yigan","port":<HTTP 端口>}`。
+- 客机拿到 IP 与端口后自动填入并加入。EXE 与 APK 实现完全一致，可互相发现。
+

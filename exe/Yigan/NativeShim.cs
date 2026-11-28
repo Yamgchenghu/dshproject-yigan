@@ -61,6 +61,7 @@ public static class NativeShim
     lanReply: function (id, body) { return call('bridge', 'LanReply', [String(id), String(body)], null); },
     lanStop: function () { return call('bridge', 'LanStop', [], null); },
     lanStatus: function () { return call('bridge', 'LanStatus', [], '{}'); },
+    discoverHost: function () { return call('bridge', 'DiscoverHost', [], '{\""ok\"":false,\""error\"":\""\u81ea\u52a8\u53d1\u73b0\u4e0d\u53ef\u7528\""}'); },
     netAdapters: function (proto) { return call('bridge', 'NetAdapters', [String(proto || '')], '{\""adapters\"":[],\""preferred\"":[]}'); },
     openNetworkSettings: function (mode) { return call('bridge', 'OpenNetworkSettings', [String(mode || '')], null); },
     usbTransportStatus: function () { return call('bridge', 'UsbTransportStatus', [], '{}'); },

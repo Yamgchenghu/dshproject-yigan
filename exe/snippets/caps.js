@@ -1,3 +1,4 @@
+/* ---------------- 平台能力检测（APK / EXE / 浏览器） ---------------- */
 const EXE_NATIVE = (() => {
   try {
     if (window.YiganNative && window.YiganNative.isExe) return window.YiganNative;
@@ -15,28 +16,31 @@ const CAPS = (() => {
   const native = !!(window.Android && typeof window.Android.lanStart === 'function');
   const exe = !!EXE_NATIVE;
   const btNative = !!(window.Android && typeof window.Android.btHostStart === 'function');
-  let usbAdapter = false;
-  let adbFound = false;
+  const discoverNative = !!(window.Android && typeof window.Android.discoverHost === 'function');
+  // ADB 隧道：EXE 用 adb forward/reverse 把 127.0.0.1:8765 接到手机，走 USB 线不经过 Wi-Fi
+  let adbFound = false, adbDevices = 0;
   if (exe) {
-    try { adbFound = !!(window.YiganNative.adb && window.YiganNative.adb().adbFound); } catch (e) { adbFound = false; }
     try {
-      const info = window.YiganNative.adapters('usbnet');
-      usbAdapter = !!((info && info.adapters) || []).length;
-    } catch (e) { usbAdapter = false; }
+      const st = window.YiganNative.adb ? window.YiganNative.adb() : {};
+      adbFound = !!st.adbFound;
+      adbDevices = st.devices || 0;
+    } catch (e) { adbFound = false; }
   }
+  // 1.4.36 起上游已移除 USB 裸数据接口，这里同步移除，不再对外宣称可用
   return {
     platform: PLATFORM,
     exe,
     lan: native,
     cross: typeof window.Peer === 'function',
-    // 1.4.33 起 USB-C 直连数据 = USB 网络共享 + 自定义 /sync JSON，不再需要 adb
-    usbdata: native,
-    usbdataReady: native,
-    usbAdapter,
+    discover: discoverNative,
     bt: btNative,
     adb: !!(exe && adbFound),
+    adbDevices,
   };
 })();
+
+/* 1.4.37 上游误删了这个定义（多处仍在调用），这里补回来，否则 updateLanUI/lanJoin 全部抛错。 */
+function webLanEnabled() { const cb = document.getElementById('lanWebMode'); return !!(cb && cb.checked); }
 
 function exeVersion() {
   try {
@@ -51,25 +55,24 @@ function platformTag() {
   return 'WEB ' + APP_VERSION;
 }
 
-/* 1.4.31 起「局域网 / USB-C 网络共享 / 热点」共用同一套 HTTP 主机 IP 直连；
-   1.4.33 起 usbdata 也并入这条通道（USB 网络共享 + /sync JSON）。 */
+/* 1.4.36 起 USB 裸数据接口已移除；「局域网 / USB 网络共享 / 热点」统一走
+   主机 IP 直连的 HTTP 通道，不再有独立协议项。 */
 const PROTOCOLS = {
   cross: { label: '跨端联机', web: true, kind: 'peer' },
-  lan: { label: '局域网 / USB-C / 热点', web: false, kind: 'http' },
-  usbdata: { label: 'USB-C 直连数据', web: false, kind: 'http', adapter: 'usb' },
+  lan: { label: '局域网 / USB 网络共享 / 热点', web: false, kind: 'http' },
   bt: { label: '蓝牙', web: false, kind: 'bt' },
-  adb: { label: 'ADB 隧道', web: false, kind: 'adb' },
+  adb: { label: 'USB-C ADB 隧道', web: false, kind: 'adb' },
 };
 
+/* 网卡类型提示：USB 网络共享在 Windows 上表现为一张 usb 类网卡。 */
 const ADAPTER_HINTS = {
-  usbdata: { adapter: 'usb', miss: '未检测到 USB 网络共享网卡：请先在手机开启「USB 网络共享」，插好数据线。' },
+  usbnet: { adapter: 'usb', miss: '未检测到 USB 网络共享网卡：请先在手机开启「USB 网络共享」，插好数据线。' },
 };
 
 function protocolSupported(p) {
   switch (p) {
     case 'cross': return CAPS.cross;
     case 'lan': return CAPS.lan;
-    case 'usbdata': return CAPS.usbdata;
     case 'bt': return CAPS.bt;
     case 'adb': return CAPS.adb;
     default: return false;
@@ -81,10 +84,10 @@ function protocolReason(p) {
     case 'bt':
       if (CAPS.bt) return '';
       return CAPS.exe ? '蓝牙需要 Windows 蓝牙适配器与已配对设备' : '蓝牙需要 APK 或 EXE 原生通道';
-    case 'usbdata':
-      if (!CAPS.usbdata) return 'USB-C 直连数据需要 APK 或 EXE';
-      return '';
-    case 'adb': return CAPS.adb ? '' : (CAPS.exe ? '未检测到 adb.exe / 设备' : 'ADB 隧道需要 EXE');
+    case 'adb':
+      if (CAPS.adb) return '';
+      if (!CAPS.exe) return 'ADB 隧道需要 EXE';
+      return '未找到 adb.exe 或手机：请安装 Android Platform Tools 并开启 USB 调试';
     case 'cross': return CAPS.cross ? '' : 'PeerJS 未加载，无法跨端联机';
     case 'lan':
       if (CAPS.lan) return '';

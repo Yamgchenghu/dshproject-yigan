@@ -26,7 +26,7 @@ function openProtocolModal() {
   if (note) {
     const tips = [];
     if (CAPS.exe) {
-      tips.push('EXE 版内置全部通道；局域网 / USB-C / 热点可与 APK 互通。');
+      tips.push('EXE 版内置全部通道；局域网 / USB 网络共享 / 热点可与 APK 互通。');
     } else if (CAPS.platform === 'apk') {
       tips.push('APK 版支持局域网、USB 网络共享、热点与蓝牙。');
     } else {
@@ -45,18 +45,6 @@ function chooseProtocol(p) {
   }
   if (p === 'bt') { closeModal('protocolModal'); openBtModal(); return; }
   if (p === 'adb') { closeModal('protocolModal'); openAdbModal(); return; }
-  if (p === 'usbdata') {
-    LAN.web = false;
-    LAN.proto = 'usbdata';
-    const cb = $('#lanWebMode');
-    if (cb) { cb.checked = false; cb.disabled = false; }
-    closeModal('protocolModal');
-    openLanModal('host');
-    updateLanUI();
-    const hint = adapterHint('usbdata');
-    showToast(hint || 'USB-C 直连：一台开启 USB 网络共享，主机开服，另一台输入主机 IP');
-    return;
-  }
   const cb = $('#lanWebMode');
   if (cb) { cb.checked = p === 'cross'; cb.disabled = false; }
   LAN.web = p === 'cross';

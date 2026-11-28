@@ -26,17 +26,6 @@ function updateLanUI() {
   const protoName = $('#lanProtoName');
   if (protoName) protoName.textContent = LAN.bt ? '蓝牙 RFCOMM' : (webMode ? 'PeerJS 配对码' : '主机 IP 直连');
 
-  const usbRow = $('#lanUsbRow');
-  if (usbRow) usbRow.hidden = webMode || !!LAN.hostRunning || !!LAN.role || LAN.proto !== 'usbdata';
-  const usbInfo = $('#lanUsbInfo');
-  if (usbInfo && !usbRow.hidden) {
-    if (CAPS.usbAdapter) {
-      usbInfo.textContent = 'USB-C 直连数据：检测到 USB 网络共享网卡，主机开服后把 IP 给另一台即可';
-    } else {
-      usbInfo.textContent = 'USB-C 直连数据：未检测到 USB 网络共享网卡，请在手机开启「USB 网络共享」后重新插线';
-    }
-  }
-
   if (LAN.hostRunning) {
     if (LAN.bt) {
       lanStatus('#lanHostStatus', LAN.connected ? `已连接：${LAN.guestName}` : '等待蓝牙连接…', LAN.connected ? 'ok' : '');

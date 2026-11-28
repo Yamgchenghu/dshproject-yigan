@@ -65,6 +65,7 @@ public partial class MainWindow : Window
             s.IsWebMessageEnabled = true;
 
             _bridge = new Bridge(this);
+            _bridge.SetSink(PostScript);
             core.AddHostObjectToScript("bridge", _bridge);
             await core.AddScriptToExecuteOnDocumentCreatedAsync(NativeShim.Script);
 
