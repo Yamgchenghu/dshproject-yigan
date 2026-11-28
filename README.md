@@ -31,7 +31,7 @@
 
 ## 网页版
 
-- GitHub Pages：`https://yamgchenghu.github.io/dshproject-yigan-web/`
+- GitHub Pages：`https://yamgchenghu.github.io/dshproject-yigan/`
 - 网页版和 APK v1.4.25+ 联机：局域网 → 勾选/默认“跨端联机” → 房主生成配对码 → 另一方输入配对码。
 - 网页版无法开原生 HTTP 服务器，因此不能直接加入 APK 的 HTTP 局域网地址；需要 APK 也切到“跨端联机”，或让 HTML 由 APK 本地服务器提供。
 - 跨端联机依赖 PeerJS 公共信令（`0.peerjs.com`）+ WebRTC；同一局域网优先直连，但需要能访问该信令服务。
@@ -97,9 +97,10 @@
 - **6 红球斯诺克**：6 颗红球短局，其余按现有斯诺克规则计分。
 - 两种新模式都支持 AI/API、双人、局域网、回放、API 思考记录和加密存档。
 
-## 源码
+## 源码 / HTML 分支
 
-- GitHub（私有）：`https://github.com/Yamgchenghu/dshproject-yigan`
+- GitHub（公开）：`https://github.com/Yamgchenghu/dshproject-yigan`
+- HTML 分支：`html_version`；旧 `dshproject-yigan-web` 仓库已废弃
 - 本仓库只含源码，不含 API Key、签名 keystore 和 `.github.key`。
 
 ## 文件
