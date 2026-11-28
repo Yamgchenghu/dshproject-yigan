@@ -1,4 +1,3 @@
-/* ---------------- 平台能力检测（APK / EXE / 浏览器） ---------------- */
 const EXE_NATIVE = (() => {
   try {
     if (window.YiganNative && window.YiganNative.isExe) return window.YiganNative;
@@ -17,7 +16,9 @@ const CAPS = (() => {
   const exe = !!EXE_NATIVE;
   const btNative = !!(window.Android && typeof window.Android.btHostStart === 'function');
   let usbAdapter = false;
+  let adbFound = false;
   if (exe) {
+    try { adbFound = !!(window.YiganNative.adb && window.YiganNative.adb().adbFound); } catch (e) { adbFound = false; }
     try {
       const info = window.YiganNative.adapters('usbnet');
       usbAdapter = !!((info && info.adapters) || []).length;
@@ -33,6 +34,7 @@ const CAPS = (() => {
     usbdataReady: native,
     usbAdapter,
     bt: btNative,
+    adb: !!(exe && adbFound),
   };
 })();
 
@@ -56,6 +58,7 @@ const PROTOCOLS = {
   lan: { label: '局域网 / USB-C / 热点', web: false, kind: 'http' },
   usbdata: { label: 'USB-C 直连数据', web: false, kind: 'http', adapter: 'usb' },
   bt: { label: '蓝牙', web: false, kind: 'bt' },
+  adb: { label: 'ADB 隧道', web: false, kind: 'adb' },
 };
 
 const ADAPTER_HINTS = {
@@ -68,6 +71,7 @@ function protocolSupported(p) {
     case 'lan': return CAPS.lan;
     case 'usbdata': return CAPS.usbdata;
     case 'bt': return CAPS.bt;
+    case 'adb': return CAPS.adb;
     default: return false;
   }
 }
@@ -80,6 +84,7 @@ function protocolReason(p) {
     case 'usbdata':
       if (!CAPS.usbdata) return 'USB-C 直连数据需要 APK 或 EXE';
       return '';
+    case 'adb': return CAPS.adb ? '' : (CAPS.exe ? '未检测到 adb.exe / 设备' : 'ADB 隧道需要 EXE');
     case 'cross': return CAPS.cross ? '' : 'PeerJS 未加载，无法跨端联机';
     case 'lan':
       if (CAPS.lan) return '';

@@ -139,3 +139,10 @@ EXE 把 C# 的 `Bridge` 暴露成与 APK 同名的 `window.Android`，因此 `we
 - APK：`APP_VERSION`，如 `1.4.33`
 - EXE：`{APK 版本}.{EXE 修改次数}`，如 `1.4.33.1`
 - 联机校验只看 `netVersion`（`yigan-lan-3`），不看 `appVersion`，所以 EXE 的小版本升级不会破坏与 APK 的互通
+
+## ADB 隧道（仅 EXE→APK）
+
+- EXE 使用 `adb forward tcp:8765 tcp:8765`，把手机 APK 房主的 8765 映射到电脑 `127.0.0.1:8765`。
+- EXE 随后走普通 `/sync` HTTP 加入，因此 APK 房主不需要改代码。
+- 前置：电脑有 `adb.exe`，手机开启 USB 调试或无线调试并授权；无线调试需先自行 `adb connect`。
+- 不做 APK→EXE 方向。

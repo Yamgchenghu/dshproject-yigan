@@ -303,6 +303,7 @@
       <button data-proto="lan"><b>局域网 / USB-C / 热点</b><small>Wi-Fi、USB 网络共享或手机热点，统一主机 IP 直连</small></button>
       <button data-proto="usbdata"><b>USB-C 直连数据</b><small>USB 网络共享 + 自定义 /sync JSON</small></button>
       <button data-proto="bt"><b>蓝牙</b><small>经典蓝牙 RFCOMM，APK↔APK / APK↔EXE</small></button>
+      <button data-proto="adb"><b>ADB 连接 APK</b><small>EXE→APK，USB 或无线 ADB；需要 adb.exe</small></button>
     </div>
     <p class="protocol-note" id="protocolNote">HTML 版只能用跨端联机；USB/热点/蓝牙需要 APK。</p>
   </div>
@@ -323,6 +324,18 @@
       <button class="ghost" id="btSettings">打开系统蓝牙设置/配对</button>
     </div>
     <p class="protocol-note">需要双方先在系统蓝牙中配对；HTML 不支持蓝牙 Classic。</p>
+  </div>
+</div>
+
+<div class="overlay" id="adbModal">
+  <div class="modal protocol-modal">
+    <div class="modal-head"><div><div class="eyebrow">ADB TUNNEL</div><h2>ADB 联机</h2></div><button class="x" data-close="adbModal">✕</button></div>
+    <div class="protocol-list">
+      <button id="adbJoinBtn"><b>EXE 加入 APK 房主</b><small>adb forward，把手机 8765 映射到电脑 127.0.0.1:8765</small></button>
+      <div class="bt-status" id="adbStatus">未检测</div>
+      <button class="ghost" id="adbRefresh">刷新 ADB 状态</button>
+    </div>
+    <p class="protocol-note">只做 EXE→APK：先在 APK 开服，再用数据线/无线 ADB 让 EXE 加入。需要电脑安装 Android Platform Tools（adb.exe），手机开启 USB 调试或无线调试并授权。APK→EXE 方向不做。</p>
   </div>
 </div>
 

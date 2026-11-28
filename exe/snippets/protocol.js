@@ -44,6 +44,7 @@ function chooseProtocol(p) {
     return;
   }
   if (p === 'bt') { closeModal('protocolModal'); openBtModal(); return; }
+  if (p === 'adb') { closeModal('protocolModal'); openAdbModal(); return; }
   if (p === 'usbdata') {
     LAN.web = false;
     LAN.proto = 'usbdata';

@@ -3,13 +3,13 @@
 基于上游 APK 版（`main` 分支）同一套 `web/` 前端，用 **.NET 8 + WPF + WebView2** 打包成
 单文件 Windows 桌面程序。游戏逻辑、物理、AI、联机协议全部与 APK 版共用，不另写一份。
 
-当前版本：**1.4.33.1**（= 上游 `1.4.33` + 第 1 次 EXE 修改）
+当前版本：**1.4.33.2**（= 上游 `1.4.33` + 第 2 次 EXE 修改）
 
 ---
 
 ## 一、下载与运行
 
-1. 到 Releases 下载 `YiganQingtai-1.4.33.1-win-x64.exe`。
+1. 到 Releases 下载 `YiganQingtai-1.4.33.2-win-x64.exe`。
 2. 双击即可运行，**无需安装**，也无需单独装 .NET 运行时（已自包含）。
 3. 需要 **WebView2 Runtime**。Win10/11 一般已内置；若提示缺失，装一次
    [Evergreen Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) 即可。
@@ -39,6 +39,16 @@
 4. 反过来也行：手机开服，PC 输入手机 IP。
 
 > 浏览器也能直接加入：在任意设备浏览器打开 `http://<主机IP>:8765/` 即可。
+
+### ADB EXE 加入 APK（只做 EXE→APK）
+
+1. APK 先当房主：多人联机 → 局域网/热点 → 开服。
+2. 电脑安装 Android Platform Tools，确保 `adb devices` 能看到手机；USB 调试或无线调试已授权。
+3. EXE：多人联机 → **ADB 连接 APK** → **EXE 加入 APK 房主**。
+4. EXE 会执行 `adb forward tcp:8765 tcp:8765`，然后连接 `127.0.0.1:8765`。
+5. APK→EXE 方向不做。
+
+> ADB 隧道依赖 adb.exe 和手机调试授权；普通玩家优先用局域网/蓝牙。
 
 ### 蓝牙和安卓连机怎么用
 1. 先在 Windows「设置 → 蓝牙和其他设备」里把手机配对好（手机端也确认配对）。
@@ -136,4 +146,4 @@ Windows 防火墙首次会弹窗，要允许「专用网络」；确认两台在
 在手机上开「USB 网络共享」，而不是只插线；插好后 PC 会多出一个网卡，重新打开面板即可看到。
 
 **版本号怎么看**
-设置 → 关于 → 版本号，EXE 版显示 `v1.4.33.1`（APK 是 `v1.4.33`）。
+设置 → 关于 → 版本号，EXE 版显示 `v1.4.33.2`（APK 是 `v1.4.33`）。

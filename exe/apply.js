@@ -9,9 +9,9 @@ const gamePath = path.join(root, 'web', 'game.js');
 const htmlPath = path.join(root, 'web', 'index.html');
 const cssPath = path.join(root, 'web', 'style.css');
 
-let game = fs.readFileSync(gamePath, 'utf8');
-const crlf = (s) => s.replace(/\r?\n/g, '\r\n');
-const snippet = (name) => crlf(fs.readFileSync(path.join(__dirname, 'snippets', name), 'utf8')).replace(/\r\n$/, '');
+const normalize = (s) => s.replace(/\r\n/g, '\n');
+let game = normalize(fs.readFileSync(gamePath, 'utf8'));
+const snippet = (name) => normalize(fs.readFileSync(path.join(__dirname, 'snippets', name), 'utf8')).replace(/\n$/, '');
 
 function findBlock(src, header) {
   const start = src.indexOf(header);
@@ -35,8 +35,8 @@ function replaceFunction(src, header, body) {
 }
 
 /* ---------- 1. 能力检测层 ---------- */
-const CAPS_START = '\r\n/* ---------------- 平台能力检测（APK / EXE / 浏览器） ---------------- */';
-const CAPS_END = '\r\nfunction lanClientName(id) {';
+const CAPS_START = '\n/* ---------------- 平台能力检测（APK / EXE / 浏览器） ---------------- */';
+const CAPS_END = '\nfunction lanClientName(id) {';
 let capsStart = game.indexOf(CAPS_START);
 if (capsStart >= 0) {
   const endIdx = game.indexOf(CAPS_END, capsStart);
@@ -44,13 +44,13 @@ if (capsStart >= 0) {
   game = game.slice(0, capsStart) + game.slice(endIdx);
 }
 if (!game.includes(CAPS_END)) throw new Error('未找到 lanClientName 锚点');
-game = game.replace(CAPS_END, CAPS_START + '\r\n' + snippet('caps.js') + '\r\n' + CAPS_END.slice(2));
+game = game.replace(CAPS_END, CAPS_START + '\n' + snippet('caps.js') + '\n' + CAPS_END.slice(1));
 
 /* ---------- 2. 协议选择弹窗 ---------- */
 const protoSrc = snippet('protocol.js');
 const protoSplit = protoSrc.indexOf('function chooseProtocol(p) {');
 if (protoSplit < 0) throw new Error('protocol.js 缺少 chooseProtocol');
-game = replaceFunction(game, 'function openProtocolModal() {', protoSrc.slice(0, protoSplit).replace(/\r\n+$/, '') + '\r\n');
+game = replaceFunction(game, 'function openProtocolModal() {', protoSrc.slice(0, protoSplit).replace(/\n+$/, '') + '\n');
 game = replaceFunction(game, 'function chooseProtocol(p) {', protoSrc.slice(protoSplit));
 
 /* ---------- 3. 联机面板刷新 ---------- */
@@ -72,7 +72,7 @@ const exportBlock = [
 ].join('\r\n');
 // 先移除旧导出块，保证幂等
 game = game.replace(/\r\n  CAPS, PROTOCOLS, PLATFORM[\s\S]*?btReply, btStop,/g, '');
-game = game.replace(EXPORT_ANCHOR, EXPORT_ANCHOR + '\r\n' + exportBlock);
+game = game.replace(EXPORT_ANCHOR, EXPORT_ANCHOR + '\n' + exportBlock);
 
 fs.writeFileSync(gamePath, game, 'utf8');
 console.log('game.js patched');

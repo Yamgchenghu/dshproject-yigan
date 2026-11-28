@@ -3978,7 +3978,6 @@ function btStop() {
 }
 
 /* ---------------- 平台能力检测（APK / EXE / 浏览器） ---------------- */
-/* ---------------- 平台能力检测（APK / EXE / 浏览器） ---------------- */
 const EXE_NATIVE = (() => {
   try {
     if (window.YiganNative && window.YiganNative.isExe) return window.YiganNative;
@@ -3997,7 +3996,9 @@ const CAPS = (() => {
   const exe = !!EXE_NATIVE;
   const btNative = !!(window.Android && typeof window.Android.btHostStart === 'function');
   let usbAdapter = false;
+  let adbFound = false;
   if (exe) {
+    try { adbFound = !!(window.YiganNative.adb && window.YiganNative.adb().adbFound); } catch (e) { adbFound = false; }
     try {
       const info = window.YiganNative.adapters('usbnet');
       usbAdapter = !!((info && info.adapters) || []).length;
@@ -4013,6 +4014,7 @@ const CAPS = (() => {
     usbdataReady: native,
     usbAdapter,
     bt: btNative,
+    adb: !!(exe && adbFound),
   };
 })();
 
@@ -4036,6 +4038,7 @@ const PROTOCOLS = {
   lan: { label: '局域网 / USB-C / 热点', web: false, kind: 'http' },
   usbdata: { label: 'USB-C 直连数据', web: false, kind: 'http', adapter: 'usb' },
   bt: { label: '蓝牙', web: false, kind: 'bt' },
+  adb: { label: 'ADB 隧道', web: false, kind: 'adb' },
 };
 
 const ADAPTER_HINTS = {
@@ -4048,6 +4051,7 @@ function protocolSupported(p) {
     case 'lan': return CAPS.lan;
     case 'usbdata': return CAPS.usbdata;
     case 'bt': return CAPS.bt;
+    case 'adb': return CAPS.adb;
     default: return false;
   }
 }
@@ -4060,6 +4064,7 @@ function protocolReason(p) {
     case 'usbdata':
       if (!CAPS.usbdata) return 'USB-C 直连数据需要 APK 或 EXE';
       return '';
+    case 'adb': return CAPS.adb ? '' : (CAPS.exe ? '未检测到 adb.exe / 设备' : 'ADB 隧道需要 EXE');
     case 'cross': return CAPS.cross ? '' : 'PeerJS 未加载，无法跨端联机';
     case 'lan':
       if (CAPS.lan) return '';
@@ -4265,6 +4270,46 @@ function updateLanUI() {
   }
 }
 
+function adbBridge() {
+  return !!(window.Android && typeof window.Android.usbTransportInit === 'function');
+}
+
+function openAdbModal() {
+  if (!adbBridge()) { showToast('ADB 隧道需要 EXE', true); return; }
+  openModal('adbModal');
+  refreshAdbStatus();
+}
+
+function refreshAdbStatus() {
+  const el = $('#adbStatus');
+  if (!el) return;
+  try {
+    const st = JSON.parse(window.Android.usbTransportStatus ? window.Android.usbTransportStatus() : '{}');
+    const devices = (st.devices || []).join(', ') || '无设备';
+    el.textContent = `ADB：${st.adbFound ? '已找到' : '未找到'} · ${st.state || 'idle'}\n设备：${devices}\n${st.message || st.hint || ''}`;
+  } catch (e) {
+    el.textContent = 'ADB 状态读取失败：' + e.message;
+  }
+}
+
+
+async function adbJoin() {
+  if (!adbBridge()) return;
+  LAN.web = false;
+  LAN.proto = 'adb';
+  const cb = $('#lanWebMode'); if (cb) { cb.checked = false; cb.disabled = false; }
+  try {
+    const r = JSON.parse(window.Android.usbTransportInit('guest'));
+    refreshAdbStatus();
+    if (!r.ok) { showToast(r.message || r.error || 'ADB forward 失败', true); return; }
+    $('#lanJoinAddr').value = '127.0.0.1:8765';
+    closeModal('adbModal');
+    await lanJoin();
+  } catch (e) {
+    showToast('ADB 加入失败：' + (e && e.message ? e.message : e), true);
+  }
+}
+
 function openBtModal() {
   if (!btBridge()) { showToast('蓝牙联机仅在 APK 或 EXE 内可用', true); return; }
   const st = $('#btStatus');
@@ -4409,12 +4454,15 @@ function openProtocolModal() {
 
 
 
+
+
 function chooseProtocol(p) {
   if (!protocolSupported(p)) {
     showToast(protocolReason(p) || '该通道不可用', true);
     return;
   }
   if (p === 'bt') { closeModal('protocolModal'); openBtModal(); return; }
+  if (p === 'adb') { closeModal('protocolModal'); openAdbModal(); return; }
   if (p === 'usbdata') {
     LAN.web = false;
     LAN.proto = 'usbdata';
@@ -7901,6 +7949,8 @@ function bindEvents() {
     if (b) lanSwitchTab(b.dataset.lanTab);
   });
   $$('#protocolModal [data-proto]').forEach((b) => b.addEventListener('click', () => chooseProtocol(b.dataset.proto)));
+  $('#adbJoinBtn').addEventListener('click', adbJoin);
+  $('#adbRefresh').addEventListener('click', refreshAdbStatus);
   $('#lanHostBtn').addEventListener('click', () => lanStartHost());
   $('#lanWebHostBtn').addEventListener('click', () => lanStartHost());
   $('#lanWebMode').addEventListener('change', () => { if (!LAN.hostRunning && !LAN.role) { LAN.web = webLanEnabled(); updateLanUI(); } });
@@ -8045,6 +8095,12 @@ window.__billiards = {
   setPaused(v) { paused = !!v; },
   S, encryptReplayText, decryptReplayText, compactReplay, expandCompactReplay,
   buildBallInHandCandidates, ballInHandPlacements, chooseAiCuePosition, applyCandidateCue, stateForModel, recordApiFailure, apiConnCount, apiRespCount, apiFailureError,
+  CAPS, PROTOCOLS, PLATFORM, protocolSupported, protocolReason, adapterHint, exeAdapters, platformTag,
+  openProtocolModal, chooseProtocol, updateLanUI, lanStartHost, lanJoin, lanLeave, EXE_NATIVE,
+  httpPost, httpGet, lanPost, lanPollHost, lanHandleHostRequest, USB_LAN, BT_LAN, btBridge, btPoll, btReply, btStop,
+  CAPS, PROTOCOLS, PLATFORM, protocolSupported, protocolReason, adapterHint, exeAdapters, platformTag,
+  openProtocolModal, chooseProtocol, updateLanUI, lanStartHost, lanJoin, lanLeave, EXE_NATIVE,
+  httpPost, httpGet, lanPost, lanPollHost, lanHandleHostRequest, USB_LAN, BT_LAN, btBridge, btPoll, btReply, btStop,
   CAPS, PROTOCOLS, PLATFORM, protocolSupported, protocolReason, adapterHint, exeAdapters, platformTag,
   openProtocolModal, chooseProtocol, updateLanUI, lanStartHost, lanJoin, lanLeave, EXE_NATIVE,
   httpPost, httpGet, lanPost, lanPollHost, lanHandleHostRequest, USB_LAN, BT_LAN, btBridge, btPoll, btReply, btStop,
