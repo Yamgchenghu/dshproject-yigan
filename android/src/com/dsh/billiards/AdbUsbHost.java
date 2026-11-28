@@ -203,6 +203,7 @@ public class AdbUsbHost {
                 byte[] data = new byte[len];
                 if (len > 0 && !readExact(data, len)) break;
                 log("RX cmd=" + cmd + " a0=" + a0 + " a1=" + a1 + " len=" + len);
+                log("branch AUTH eq=" + (cmd == A_AUTH) + " token=" + (a0 == 1));
                 if (cmd == A_AUTH) {
                     if (a0 == 1) auth(data);
                 } else if (cmd == A_CNXN) {
@@ -228,27 +229,32 @@ public class AdbUsbHost {
     }
 
     private void auth(byte[] token) {
+        log("auth enter len=" + (token == null ? 0 : token.length) + " sigSent=" + authSignatureSent + " keySent=" + authPublicKeySent);
         try {
-            if (!authSignatureSent) {
-                Signature s = Signature.getInstance("SHA1withRSA");
-                s.initSign(keyPair.getPrivate());
-                s.update(token);
-                byte[] sig = s.sign();
-                send(A_AUTH, 2, 0, sig);
-                authSignatureSent = true;
-                state = "auth"; message = "ADB 签名已发送，等待授权";
-                log("TX AUTH signature");
-                handler.postDelayed(() -> {
-                    if (running && !authPublicKeySent && !"connected".equals(state)) {
-                        sendPublicKey();
-                    }
-                }, 1200);
-            } else {
+            if (authSignatureSent && !authPublicKeySent) {
+                // The first signature was rejected: ask adbd to show the RSA dialog.
                 sendPublicKey();
+                return;
             }
+            // First token, or the token sent after the user allowed the key:
+            // always prove possession with a fresh signature.
+            Signature s = Signature.getInstance("SHA1withRSA");
+            s.initSign(keyPair.getPrivate());
+            s.update(token);
+            byte[] sig = s.sign();
+            log("auth signature generated len=" + sig.length);
+            send(A_AUTH, 2, 0, sig);
+            authSignatureSent = true;
+            state = "auth";
+            message = authPublicKeySent ? "已授权，正在完成 ADB 认证" : "ADB 签名已发送，等待授权";
+            log("TX AUTH signature");
             notifyJs();
-        } catch (Exception e) { fail("ADB 认证失败：" + e.getMessage()); }
+        } catch (Exception e) {
+            log("auth exception " + e);
+            fail("ADB 认证失败：" + e.getMessage());
+        }
     }
+
 
     private void sendPublicKey() {
         try {
