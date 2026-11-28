@@ -2,7 +2,7 @@
 
 一个基于 HTML5 Canvas 的横屏台球游戏，打包为 Android WebView APK。含八球、九球、轮转追分与简化斯诺克规则、真实碰撞物理、球杆/辅助线/计分器，以及本地 AI 和多家大模型 API 对手。
 
-**v1.4.4**：
+**v1.4.5**：
 - 性能：缓存球桌/球体/背景，去掉实时模糊；瞄准辅助不再反复枚举袋口。
 - 右侧球杆可见滑动行程放大到原来的 4 倍；不显示刻度，力度按 32 等分虚拟刻度吸附。
 - 8 球球体与号码尺寸还原到原大小，号码改用黑体加粗，保留 1.75 倍画布精度。
@@ -24,17 +24,22 @@
 - 斯诺克给当前应打的红球/彩球加金色标记。
 - 新增局域网双人：开服、显示 IP:端口、输入地址加入；房主先手，实时同步击球与比分。
 
+## 源码
+
+- GitHub（私有）：`https://github.com/Yamgchenghu/dshproject-yigan`
+- 本仓库只含源码，不含 API Key、签名 keystore 和 `.github.key`。
+
 ## 文件
 
-- `dist/一杆清台-v1.4.4.apk`：已签名安装包（minSdk 24 / targetSdk 34）
+- `dist/一杆清台-v1.4.5.apk`：已签名安装包（minSdk 24 / targetSdk 34）
 - `web/`：全部游戏前端（HTML/CSS/JS，无外部依赖）
 - `android/`：WebView 外壳、图标、Manifest
 - `build.sh`：aapt2 + javac + d8 + apksigner 构建脚本
-- 手机下载目录：`/sdcard/Download/DSH-Go/一杆清台-v1.4.4.apk`
+- 手机下载目录：`/sdcard/Download/DSH-Go/一杆清台-v1.4.5.apk`
 
 ## 安装
 
-1. 在手机文件管理里打开 `Download/DSH-Go/一杆清台-v1.4.4.apk`。
+1. 在手机文件管理里打开 `Download/DSH-Go/一杆清台-v1.4.5.apk`。
 2. 允许“安装未知应用”，安装后横屏进入。
 3. 首次启动停留欢迎页；选玩法和对手后开始。
 
