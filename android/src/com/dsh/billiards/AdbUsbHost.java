@@ -96,6 +96,7 @@ public class AdbUsbHost {
 
     public synchronized String start() {
         if (running) return status();
+        if ("permission".equals(state) || "auth".equals(state)) return status();
         UsbDevice dev = findAdbDevice();
         if (dev == null) { fail("未检测到 ADB USB 设备：请在另一台手机开启 USB 调试，并确认数据线/OTG 角色"); return status(); }
         if (!usb.hasPermission(dev)) {
