@@ -90,6 +90,7 @@ const DEFAULT_SETTINGS = {
   apiKey: '',
   aim: true,
   sound: true,
+  freeBallLocal: false,
   developer: false,
   modelCache: {},
   aiProfiles: [],
@@ -594,6 +595,7 @@ function newGame(opts = {}) {
     breakShot: true,
     openTable: mode === '8ball',
     ballInHand: false,
+    freeBallDrag: false,
     firstContact: null,
     pottedThisShot: [],
     pocketAnims: [],
@@ -776,6 +778,7 @@ function updateHUD() {
   else if (G.aiThinking) status = `${G.players[G.current].name} 正在思考…`;
   else if (G.phase === 'shooting') status = '球在滚动…';
   else if (G.ballInHand) status = (localTurn ? '自由球：拖动白球' : currentName + ' 自由球');
+  else if (G.freeBallDrag) status = localTurn ? '自由球：可拖白球调整' : `${currentName} 自由球`;
   else if (G.breakShot) status = localTurn ? '你的回合 · 开球' : `${currentName} 开球`;
   else status = localTurn ? '你的回合' : `${currentName} 的回合`;
   if (G.mode === 'snooker' && G.phase !== 'over' && G.snooker.breakScore > 0) {
@@ -805,11 +808,12 @@ function updateHUD() {
   $('#btnSound').classList.toggle('off', !S.sound);
   $('#btnSound').setAttribute('aria-pressed', String(!!S.sound));
   $('#btnAim').setAttribute('aria-pressed', String(!!S.aim));
-  $('#handHint').classList.toggle('show', G.ballInHand && isHumanTurn() && G.phase !== 'over');
+  $('#handHint').classList.toggle('show', (G.ballInHand || G.freeBallDrag) && isHumanTurn() && G.phase !== 'over');
   $('#hintBar').classList.toggle('hide', G.phase === 'shooting' || G.aiThinking || G.phase === 'over');
   if (G.net && G.net.pendingShot) $('#hintBar').textContent = '等待主机确认击球…';
   else if (G.net && G.current !== G.net.localPlayer) $('#hintBar').textContent = '等待对方击球…';
   else if (G.ballInHand && isHumanTurn()) $('#hintBar').textContent = '拖动白球到合法位置，然后瞄准击球';
+  else if (G.freeBallDrag && isHumanTurn()) $('#hintBar').textContent = '自由球：点白球可继续拖动调整，点其他地方瞄准';
   else if (G.aiThinking) $('#hintBar').textContent = 'AI 正在计算走位…';
   else $('#hintBar').textContent = '拖动桌面瞄准 · 右侧球杆下滑击球';
   renderLog();
@@ -932,6 +936,7 @@ function shoot(force = false) {
   if (G.phase !== 'aim' && G.phase !== 'ai') return false;
   const cue = cueBall();
   if (!cue || !cue.active || G.ballInHand) return false;
+  G.freeBallDrag = false;
 
   if (G.net && G.net.role === 'guest' && !G.net.applyingRemote) return lanGuestShoot();
 
@@ -1374,6 +1379,7 @@ function endShot({ continueTurn = false, foul = false, ballInHand = false, banne
     else G.aiSandboxUsed = 0;
   }
   G.ballInHand = !!ballInHand;
+  G.freeBallDrag = false;
   G.phase = G.ballInHand ? 'ballInHand' : 'aim';
   G.pottedThisShot = [];
   G.firstContact = null;
@@ -1913,8 +1919,82 @@ function chooseAiCuePosition() {
   cue.active = true;
   G.lastValidCue = { x: cue.x, y: cue.y };
   G.ballInHand = false;
+  G.freeBallDrag = false;
   G.phase = 'aim';
   addLog('AI 选择自由球位置');
+}
+
+function ballInHandPlacements(limit = 5) {
+  const cue = cueBall();
+  if (!cue) return [];
+  const targets = legalTargets();
+  const found = [];
+  for (const t of targets) {
+    for (const p of POCKETS) {
+      if (Math.hypot(p.x - t.x, p.y - t.y) < 2 * G.R) continue;
+      const objDir = norm(p.x - t.x, p.y - t.y);
+      const ghost = { x: t.x - objDir.x * 2 * G.R, y: t.y - objDir.y * 2 * G.R };
+      for (const back of [70, 110, 155, 205, 260]) {
+        const x = ghost.x - objDir.x * back;
+        const y = ghost.y - objDir.y * back;
+        if (!validCuePosition(x, y, cue)) continue;
+        const c = potCandidate(cue, t, p, { x, y });
+        if (c) found.push({ x, y, score: c.score });
+      }
+    }
+  }
+  found.sort((a, b) => b.score - a.score);
+  const picked = [];
+  for (const p of found) {
+    if (picked.every((q) => Math.hypot(q.x - p.x, q.y - p.y) > G.R * 1.8)) picked.push(p);
+    if (picked.length >= limit) break;
+  }
+  return picked;
+}
+
+function buildBallInHandCandidates() {
+  const cue = cueBall();
+  if (!cue) return [];
+  const original = { x: cue.x, y: cue.y };
+  const placements = ballInHandPlacements();
+  if (!placements.length) {
+    const list = buildCandidates({ cue });
+    for (const c of list) c.cue = { x: original.x, y: original.y };
+    return list;
+  }
+  const all = [];
+  for (const pl of placements) {
+    cue.x = pl.x; cue.y = pl.y; cue.vx = 0; cue.vy = 0;
+    const list = buildCandidates({ cue }).slice(0, 4);
+    for (const c of list) {
+      c.cue = { x: pl.x, y: pl.y };
+      c.placementScore = pl.score;
+      all.push(c);
+    }
+  }
+  cue.x = original.x; cue.y = original.y; cue.vx = 0; cue.vy = 0;
+  all.sort((a, b) => b.score - a.score);
+  const picked = [];
+  for (const c of all) {
+    const dup = picked.some((p) => p.target && c.target && p.target.id === c.target.id && p.pocket && c.pocket && p.pocket.name === c.pocket.name && Math.abs(p.angle - c.angle) < 0.02);
+    if (!dup) picked.push(c);
+    if (picked.length >= 10) break;
+  }
+  picked.forEach((c, i) => { c.id = 'A' + (i + 1); });
+  return picked;
+}
+
+function applyCandidateCue(c) {
+  if (!c || !c.cue) return;
+  const cue = cueBall();
+  if (!cue) return;
+  if (!validCuePosition(c.cue.x, c.cue.y, cue)) return;
+  cue.x = c.cue.x; cue.y = c.cue.y; cue.vx = 0; cue.vy = 0;
+  cue.active = true; cue.pocketed = false;
+  G.freeBallPlaced = true;
+  G.ballInHand = false;
+  G.freeBallDrag = false;
+  G.phase = 'aim';
 }
 
 function validCuePosition(x, y, ignore) {
@@ -2054,6 +2134,17 @@ function simulateShotInSandbox(angle, power) {
   }
 }
 
+function simulateSandboxProposal(proposal) {
+  const cue = cueBall();
+  if (!cue || !proposal) return simulateShotInSandbox(proposal.angle, proposal.power);
+  const old = { x: cue.x, y: cue.y };
+  if (proposal.cue && validCuePosition(proposal.cue.x, proposal.cue.y, cue)) {
+    cue.x = proposal.cue.x; cue.y = proposal.cue.y; cue.vx = 0; cue.vy = 0;
+  }
+  try { return simulateShotInSandbox(proposal.angle, proposal.power); }
+  finally { cue.x = old.x; cue.y = old.y; cue.vx = 0; cue.vy = 0; }
+}
+
 async function askModelWithSandbox(cands, profile = null, thinkLevel = null) {
   const limit = aiThinkRounds();
   const feedback = [];
@@ -2102,7 +2193,7 @@ async function askModelWithSandbox(cands, profile = null, thinkLevel = null) {
     }
 
     if (used < limit) {
-      const sim = simulateShotInSandbox(proposal.angle, proposal.power);
+      const sim = simulateSandboxProposal(proposal);
       used++;
       setAiSandboxUsedFor(used, G.current);
       replayRecordSandbox({
@@ -2151,8 +2242,9 @@ async function aiTakeShot(token) {
   G.aiPlan = null;
   updateHUD();
   try {
-    if (G.phase === 'ballInHand') chooseAiCuePosition();
-    let cands = buildCandidates();
+    const wasInHand = G.phase === 'ballInHand';
+    if (wasInHand) { chooseAiCuePosition(); G.freeBallPlaced = true; }
+    let cands = wasInHand ? buildBallInHandCandidates() : buildCandidates();
     if (!cands.length) cands = safetyCandidates(cueBall());
     if (!cands.length) {
       showToast('AI 没有找到合法球路，尝试解球', true);
@@ -2167,7 +2259,8 @@ async function aiTakeShot(token) {
     let chosen = null;
     let reason = '';
     const profile = seatProfile(G.current);
-    if (profile) {
+    const useLocalFreeBall = wasInHand && S.freeBallLocal !== false;
+    if (profile && !useLocalFreeBall) {
       const top = cands.slice(0, 8);
       try {
         const out = await askModelWithSandbox(top, profile, seatThinkLevel(G.current));
@@ -2189,11 +2282,14 @@ async function aiTakeShot(token) {
       }
     } else {
       chosen = chooseLocalShot(cands);
-      replayRecordFinal(chosen, 'local', '');
+      replayRecordFinal(chosen, useLocalFreeBall ? 'local-freeball' : 'local', useLocalFreeBall ? '自由球交由本地算法处理' : '');
+      if (useLocalFreeBall) addLog('自由球：本地算法选位/选杆', true);
     }
 
     if (!chosen) { endGame(0, '对手认输'); return; }
     if (token !== aiToken || !G) return;
+    applyCandidateCue(chosen);
+    G.freeBallPlaced = false;
     G.aimAngle = chosen.angle;
     G.fineDelta = 0;
     G.power = clamp(chosen.power, 0.1, 1);
@@ -2629,7 +2725,8 @@ try 是布尔值：try=false 直接执行；try=true 请求引擎在沙箱里推
 power 是力度，范围 0.18~1；也可以返回 powerPct（18~100）。
 如果返回 angle，必须保证第一颗碰到的是规则允许的目标球；引擎会校验。
 你会收到沙箱推演结果（simulations），里面包含第一碰、进球、白球落袋、犯规、下一回合、分数和球位；请据此修正下一杆。
-如果候选里有开球或解球，按它的建议力度执行。`;
+如果候选里有开球或解球，按它的建议力度执行。
+自由球（freeBall=true）时，候选里的 cueX/cueY 是该杆对应的白球位置；返回候选 id 时引擎会把白球放到该位置。优先返回 id，不要返回坐标，也不要要求再次移动白球；如果直接给 angle，则按当前 cue 位置执行。`;
 
 function aiThinkRounds() {
   if (!G) return 0;
@@ -2701,7 +2798,7 @@ function stateForModel(cands, feedback = [], sandbox = null) {
     game: modeName(),
     ballFmt: '[id,num,type,x,y]',
     playerFmt: '[name,score,group,ai,level]',
-    candFmt: '[id,target,pocket,cutDeg,powerPct]',
+    candFmt: '[id,target,pocket,cutDeg,powerPct,cueX,cueY]',
     you: p.name,
     target: ballOnLabel(),
     score: (G.mode === 'snooker' || G.mode === 'rotation') ? [G.players[0].score, G.players[1].score] : undefined,
@@ -2718,6 +2815,13 @@ function stateForModel(cands, feedback = [], sandbox = null) {
     break: !!G.breakShot,
     open: !!G.openTable,
     inHand: !!G.ballInHand,
+    freeBallPlaced: !!G.freeBallPlaced,
+    freeBall: (G.freeBallPlaced || G.ballInHand) ? {
+      active: true, cuePlaced: !!G.freeBallPlaced,
+      cue: cueBall() ? [Math.round(cueBall().x), Math.round(cueBall().y)] : null,
+      note: '自由球：候选的 cueX/cueY 是该杆对应的白球位置；返回候选 id 时引擎会把白球放到该位置。不要返回坐标，也不要要求再次摆球。',
+      placements: [...new Set(cands.filter((c) => c.cue).map((c) => `${Math.round(c.cue.x)},${Math.round(c.cue.y)}`))].slice(0, 8),
+    } : undefined,
     R: G.R,
     physics: { friction: PHYS.friction, cushion: PHYS.cushion, ballE: PHYS.ballE, capture: PHYS.capture, contain: PHYS.contain },
     dev: {
@@ -2738,6 +2842,8 @@ function stateForModel(cands, feedback = [], sandbox = null) {
       c.pocket ? c.pocket.name : '-',
       Math.round(c.cutDeg || 0),
       Math.round((c.power || 0.5) * 100),
+      c.cue ? Math.round(c.cue.x) : null,
+      c.cue ? Math.round(c.cue.y) : null,
     ]),
     sandbox,
     lastFeedback: compactFeedback(last),
@@ -2753,6 +2859,7 @@ async function askModel(cands, simulations = [], round = 0, limit = 0, sandbox =
   const lastFb = simulations.length ? simulations[simulations.length - 1] : null;
   if (lastFb && lastFb.mustJson) user += '上一次回复不是合法 JSON。这次必须只输出一个 JSON 对象，第一个字符必须是 {，最后一个字符是 }，不要解释。\n';
   user += `这是第 ${round + 1} 次判断。沙箱已用 ${sandbox ? sandbox.used : 0}/${limit}，剩余 ${sandbox ? sandbox.remaining : limit} 次。\n`;
+  if (G.freeBallPlaced || G.ballInHand) user += '这是自由球：白球位置由候选 cueX/cueY 给出；请优先返回候选 id，不要返回坐标，也不要要求再次移动白球。\n';
   user += `请返回 {"angle":角度,"power":力度,"try":true|false} 或 {"id":"候选号","power":力度,"try":true|false}。try=false 直接执行，try=true 请求沙箱推演。只输出 JSON。`;
   const traceMeta = {
     player: G ? G.current : null,
@@ -3367,7 +3474,7 @@ function drawCueStick() {
 }
 
 function drawBallInHand(now) {
-  if (!G || !G.ballInHand) return;
+  if (!G || (!G.ballInHand && !G.freeBallDrag)) return;
   const cue = cueBall();
   if (!cue) return;
   const pulse = 0.5 + 0.5 * Math.sin(now / 220);
@@ -3991,6 +4098,7 @@ function applyLanState(snap) {
   G.breakShot = !!snap.breakShot;
   G.openTable = !!snap.openTable;
   G.ballInHand = !!snap.ballInHand;
+  G.freeBallDrag = false;
   G.snooker = snap.snooker ? { ...snap.snooker } : null;
   if (snap.physics) Object.assign(PHYS, snap.physics);
   G.log = Array.isArray(snap.log) ? snap.log.slice(-10) : [];
@@ -5530,7 +5638,7 @@ function bindReplay() {
    开发者终端 $shell / #root
    仅游戏内控制台，不涉及 Android 系统权限。
    ============================================================ */
-const APP_VERSION = '1.4.21';
+const APP_VERSION = '1.4.22';
 const ROOT_TOTP_SECRET = 'W7C2KZRUDJR5WZ7ZAO6O57OUIAQWJYCS';
 const ROOT_TOTP_PERIOD = 100; // seconds
 const ROOT_UNLOCK_MS = 30 * 60 * 1000;
@@ -5824,6 +5932,7 @@ function restoreConsoleSnapshot() {
   G.breakShot = !!snap.breakShot;
   G.openTable = !!snap.openTable;
   G.ballInHand = !!snap.ballInHand;
+  G.freeBallDrag = false;
   G.snooker = snap.snooker ? { ...snap.snooker } : null;
   if (snap.physics) Object.assign(PHYS, snap.physics);
   G.log = Array.isArray(snap.log) ? snap.log.slice(-10) : [];
@@ -6288,7 +6397,9 @@ function onPointerDown(ev) {
   ev.preventDefault();
   ensureAudio();
   const p = canvasPoint(ev);
-  if (G.ballInHand) {
+  const cueNow = cueBall();
+  const nearCue = cueNow && Math.hypot(p.x - cueNow.x, p.y - cueNow.y) <= G.R * 2.6;
+  if (G.ballInHand || (G.freeBallDrag && G.phase === 'aim' && nearCue)) {
     pointerActive = true;
     pointerId = ev.pointerId;
     try { canvas.setPointerCapture(ev.pointerId); } catch (e) { /* ignore */ }
@@ -6323,9 +6434,10 @@ function onPointerUp(ev) {
       G.ballInHand = false;
       G.draggingCue = false;
       G.phase = 'aim';
+      G.freeBallDrag = true;
       G._hintKey = null;
       addLog('自由球已放置', true);
-      showToast('自由球已放置，瞄准击球');
+      showToast('自由球已放置，可继续拖动白球或直接瞄准');
     } else {
       const lv = G.lastValidCue;
       if (lv) { cueBall().x = lv.x; cueBall().y = lv.y; }
@@ -6890,6 +7002,7 @@ function fillSettingsForm() {
   $('#setDifficulty').value = S.difficulty;
   $('#setAim').checked = !!S.aim;
   $('#setSound').checked = !!S.sound;
+  $('#setFreeBallLocal').checked = S.freeBallLocal !== false;
   populateProviders();
   populateAiProfileSelect();
   fillAiProfileForm(activeAiProfile());
@@ -6940,6 +7053,7 @@ async function saveSettingsAndStart() {
   S.difficulty = $('#setDifficulty').value;
   S.aim = $('#setAim').checked;
   S.sound = $('#setSound').checked;
+  S.freeBallLocal = $('#setFreeBallLocal').checked;
   if ($('#setTranslateAi') && $('#setTranslateAi').value) S.translateAiId = $('#setTranslateAi').value;
   const opp = $('#setOpponent').value;
   if (opp === 'lan') {
@@ -7263,6 +7377,7 @@ window.__billiards = {
   moveCueTo, prepareCueForHand,
   setPaused(v) { paused = !!v; },
   S, encryptReplayText, decryptReplayText, compactReplay, expandCompactReplay,
+  buildBallInHandCandidates, ballInHandPlacements, chooseAiCuePosition, applyCandidateCue, stateForModel,
 };
 
 })();
