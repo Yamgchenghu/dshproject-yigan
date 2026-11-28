@@ -139,6 +139,7 @@
       <button class="primary" id="startGame">开始对局</button>
       <button class="ghost" id="welcomeLan">局域网</button>
       <button class="ghost" id="welcomeReplay">回放</button>
+      <button class="ghost" id="welcomeImport">导入</button>
       <button class="ghost" id="welcomeSettings">设置</button>
     </div>
     <div class="fineprint">API Key 只保存在本机 WebView，不会上传到第三方服务器。</div>
@@ -230,7 +231,7 @@
         <h3>关于</h3>
         <div class="about-row">
           <span>一杆清台</span>
-          <button type="button" id="versionTap" title="连续点击 7 次开启开发者模式">v1.4.19</button>
+          <button type="button" id="versionTap" title="连续点击 7 次开启开发者模式">v1.4.20</button>
           <span id="devState">开发者模式未开启</span>
         </div>
         <button type="button" id="devOpenTerm" class="ghost dev-open" hidden>打开 $shell</button>
@@ -340,10 +341,24 @@
       <label class="export-check"><input type="checkbox" id="exportThinking" checked><span><b>模型思考</b><small>模型返回的 reasoning / thinking 片段</small></span></label>
       <label class="export-check"><input type="checkbox" id="exportApi" checked><span><b>模型调用详情</b><small>请求、响应、输出、token 用量；不含 API Key</small></span></label>
       <label class="export-check"><input type="checkbox" id="exportFrames" checked><span><b>逐帧球位</b><small>关闭后文件更小，但回放不能逐帧移动</small></span></label>
+      <label class="export-check"><input type="checkbox" id="archiveCompact"><span><b>紧凑加密存档</b><small>只存关键帧，导入后插值还原；完整沙箱/思考/API 仍保留</small></span></label>
     </div>
     <div class="modal-actions">
+      <button class="ghost" id="archiveImport">导入存档</button>
+      <button class="ghost" id="archiveSave">保存加密存档</button>
       <button class="ghost" data-close="exportModal">取消</button>
       <button class="primary" id="exportGo">导出 JSON</button>
+    </div>
+  </div>
+</div>
+
+<div class="overlay" id="passwordModal">
+  <div class="modal password-modal">
+    <div class="modal-head"><div><div class="eyebrow">PASSWORD</div><h2 id="passwordTitle">加密存档</h2></div><button class="x" id="passwordCancel">✕</button></div>
+    <div class="password-body">
+      <p id="passwordDesc">设置一个密码。忘记密码将无法恢复存档。</p>
+      <input type="password" id="passwordInput" autocomplete="new-password" spellcheck="false" placeholder="存档密码">
+      <div class="password-actions"><button class="ghost" id="passwordCancel2">取消</button><button class="primary" id="passwordOk">确定</button></div>
     </div>
   </div>
 </div>
