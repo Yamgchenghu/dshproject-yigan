@@ -885,3 +885,11 @@ body.replay-mode .room-badge{display:none}
 .offline-links{display:flex;gap:5px;padding:0 18px 5px;flex-wrap:wrap}
 .offline-links button{height:25px;padding:0 8px;border-radius:4px;border:1px solid rgba(255,255,255,.1);background:rgba(255,255,255,.03);color:#9fb2a5;font-size:8px}
 .offline-note{padding:0 18px 6px;color:#71857a;font-size:8px;line-height:1.45}
+.protocol-modal{width:min(520px,calc(100vw - 28px))}
+.protocol-list{display:flex;flex-direction:column;gap:5px;padding:4px 16px 0}
+.protocol-list button{display:flex;flex-direction:column;align-items:flex-start;padding:8px 10px;border-radius:7px;border:1px solid rgba(255,255,255,.09);background:rgba(255,255,255,.02);text-align:left}
+.protocol-list button b{font-size:11px;color:#dce8df}
+.protocol-list button small{font-size:8px;color:#7f9386;margin-top:2px;line-height:1.35}
+.protocol-list button:not(.disabled):active{border-color:rgba(227,193,115,.4)}
+.protocol-list button.disabled{opacity:.38}
+.protocol-note{padding:8px 18px 14px;font-size:8px;color:#71857a;line-height:1.4}
