@@ -1280,7 +1280,12 @@ function endShot({ continueTurn = false, foul = false, ballInHand = false, banne
   if (!G || G.phase === 'over') return;
   const shooter = G.current;
   const opp = 1 - shooter;
-  if (!continueTurn) G.current = opp;
+  if (!continueTurn) {
+    G.current = opp;
+    // Sandbox budget is per turn: reset only when this player starts a new turn.
+    if (Array.isArray(G.aiSandboxUsed)) G.aiSandboxUsed[opp] = 0;
+    else G.aiSandboxUsed = 0;
+  }
   G.ballInHand = !!ballInHand;
   G.phase = G.ballInHand ? 'ballInHand' : 'aim';
   G.pottedThisShot = [];
@@ -5170,7 +5175,7 @@ function bindReplay() {
    开发者终端 $shell / #root
    仅游戏内控制台，不涉及 Android 系统权限。
    ============================================================ */
-const APP_VERSION = '1.4.15';
+const APP_VERSION = '1.4.16';
 const ROOT_TOTP_SECRET = 'W7C2KZRUDJR5WZ7ZAO6O57OUIAQWJYCS';
 const ROOT_TOTP_PERIOD = 100; // seconds
 const ROOT_UNLOCK_MS = 30 * 60 * 1000;
@@ -6872,7 +6877,7 @@ window.__billiards = {
   get game() { return G; },
   newGame, shoot, buildCandidates, legalTargets, resolveShot, updatePhysics,
   chooseAiCuePosition, aiTakeShot, maybeAi, aimPreview, simulateStep, callLLM, askModel, parseModelChoice, modelAngleCandidate, isAI, isHumanTurn, simulateShotInSandbox, aiThinkRounds, stateForModel, askModelWithSandbox,
-  runTerminalCommand, DEV, PHYS,
+  runTerminalCommand, endShot, DEV, PHYS,
   get recorder() { return RECORDER; }, get replays() { return REPLAYS; }, get replayActive() { return REPLAY_ACTIVE; }, openReplay, closeReplay,
   get paused() { return paused; }, LAN, WEB_LAN,
   get view() { return view; },
