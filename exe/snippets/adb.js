@@ -16,7 +16,8 @@ function adbStatusText() {
   const devices = (st.devices || 0) + ' 台设备';
   const mode = st.mode ? ('模式 ' + st.mode) : '';
   const msg = st.message || st.hint || '';
-  return [head, devices, mode, msg].filter(Boolean).join(' · ');
+  const tail = (st.log || '').trim().split('\n').slice(-4).join('\n');
+  return [head, devices, mode, msg].filter(Boolean).join(' · ') + (tail ? '\n' + tail : '');
 }
 
 function refreshAdbStatus() {

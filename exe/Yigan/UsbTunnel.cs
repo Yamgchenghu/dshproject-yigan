@@ -26,6 +26,27 @@ public sealed class UsbTunnel
     private string _message = "";
     private string _mode = "";          // forward / reverse
     private Process _watcher;
+    private readonly StringBuilder _lines = new StringBuilder();
+
+    /// <summary>记录一条 adb 操作日志（环形，保留最后 ~8KB），供面板显示排查用。</summary>
+    private void Note(string msg)
+    {
+        lock (_gate)
+        {
+            _lines.Append(DateTime.Now.ToString("HH:mm:ss")).Append(' ').Append(msg).Append('\n');
+            if (_lines.Length > 8000) _lines.Remove(0, _lines.Length - 6000);
+        }
+        _log?.Invoke(msg);
+    }
+
+    private string LogTail()
+    {
+        lock (_gate)
+        {
+            var s = _lines.ToString();
+            return s.Length <= 1200 ? s : s.Substring(s.Length - 1200);
+        }
+    }
 
     public UsbTunnel(Action<string> log) { _log = log; }
 
@@ -140,6 +161,7 @@ public sealed class UsbTunnel
                 : devices.Count == 0
                     ? "未检测到 USB 设备。请在手机上打开「开发者选项 → USB 调试」并允许本机授权。"
                     : ""));
+        sb.Append(",\"log\":").Append(Json.Str(LogTail()));
         sb.Append('}');
         return sb.ToString();
     }
@@ -157,6 +179,7 @@ public sealed class UsbTunnel
             {
                 _state = "no-adb";
                 _message = "未检测到 adb";
+                Note("adb.exe 未找到，PATH 与 exe 同级目录都没有");
                 return StatusJson();
             }
             var devices = Devices(_adb);
@@ -164,6 +187,7 @@ public sealed class UsbTunnel
             {
                 _state = "no-device";
                 _message = "未检测到 USB 设备";
+                Note("adb devices 没有返回设备（检查 USB 调试授权）");
                 return StatusJson();
             }
             _serial = devices[0];
@@ -175,10 +199,12 @@ public sealed class UsbTunnel
                 {
                     _state = "error";
                     _message = "adb reverse 失败：" + Trim(r.stderr);
+                    Note("adb reverse 失败: " + Trim(r.stderr));
                     return StatusJson();
                 }
                 _mode = "reverse";
                 _message = "电脑已开服；请在手机加入地址填 127.0.0.1:" + _port;
+                Note("adb reverse tcp:" + _port + " 成功（设备 " + _serial + "）");
             }
             else
             {
@@ -188,13 +214,15 @@ public sealed class UsbTunnel
                 {
                     _state = "error";
                     _message = "adb forward 失败：" + Trim(r.stderr);
+                    Note("adb forward 失败: " + Trim(r.stderr));
                     return StatusJson();
                 }
                 _mode = "forward";
                 _message = "数据线已连通；请在电脑加入地址填 127.0.0.1:" + _port;
+                Note("adb forward tcp:" + _port + " 成功（设备 " + _serial + "）");
             }
             _state = "ready";
-            _log?.Invoke("usb tunnel " + _mode + " port " + _port + " serial " + _serial);
+            Note("隧道就绪：" + _mode + " 端口 " + _port + " 设备 " + _serial);
             return StatusJson();
         }
     }

@@ -3817,7 +3817,7 @@ window.__nativeAdbStatus = function (json) {
   let st = {};
   try { st = JSON.parse(json || '{}'); } catch (e) {}
   const el = $('#adbStatus');
-  if (el) el.textContent = `状态：${st.state || 'idle'}\n${st.message || ''}`;
+  if (el) el.textContent = `状态：${st.state || 'idle'}\n${st.message || ''}\n${(st.log || '').slice(-1200)}`;
   if (st.ok) showToast('ADB 已连接：可以加入 127.0.0.1:8765');
 };
 
@@ -3834,7 +3834,8 @@ function adbStatusText() {
   const devices = (st.devices || 0) + ' 台设备';
   const mode = st.mode ? ('模式 ' + st.mode) : '';
   const msg = st.message || st.hint || '';
-  return [head, devices, mode, msg].filter(Boolean).join(' · ');
+  const tail = (st.log || '').trim().split('\n').slice(-4).join('\n');
+  return [head, devices, mode, msg].filter(Boolean).join(' · ') + (tail ? '\n' + tail : '');
 }
 
 function refreshAdbStatus() {
@@ -3913,7 +3914,7 @@ function adbStart() {
   if (!window.Android || typeof window.Android.adbUsbStart !== 'function') return;
   try {
     const r = JSON.parse(window.Android.adbUsbStart());
-    const el = $('#adbStatus'); if (el) el.textContent = `状态：${r.state || 'starting'}\n${r.message || ''}`;
+    const el = $('#adbStatus'); if (el) el.textContent = `状态：${r.state || (r.error ? 'error' : 'starting')}\n${r.message || r.error || ''}\n${(r.log || '').slice(-1200)}`;
   } catch (e) { showToast('ADB 启动失败：' + e.message, true); }
 }
 
@@ -6344,7 +6345,7 @@ function bindReplay() {
    开发者终端 $shell / #root
    仅游戏内控制台，不涉及 Android 系统权限。
    ============================================================ */
-const APP_VERSION = '1.4.40';
+const APP_VERSION = '1.4.42';
 const ROOT_TOTP_SECRET = 'W7C2KZRUDJR5WZ7ZAO6O57OUIAQWJYCS';
 const ROOT_TOTP_PERIOD = 100; // seconds
 const ROOT_UNLOCK_MS = 30 * 60 * 1000;
