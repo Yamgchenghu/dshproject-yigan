@@ -115,11 +115,7 @@ public class AdbUsbHost {
 
     public synchronized void stop() {
         running = false;
-        try { if (proxyServer != null) proxyServer.close(); } catch (Exception ignored) {}
-        proxyServer = null;
-        try { if (conn != null) conn.close(); } catch (Exception ignored) {}
-        conn = null;
-        incoming.clear();
+        closeTransport();
         state = "idle"; message = "已停止";
         notifyJs();
     }
@@ -145,7 +141,17 @@ public class AdbUsbHost {
 
     private void fail(String msg) {
         state = "error"; message = msg; running = false;
+        closeTransport();
         notifyJs();
+    }
+
+    private void closeTransport() {
+        try { if (proxyServer != null) proxyServer.close(); } catch (Exception ignored) {}
+        proxyServer = null;
+        try { if (conn != null) conn.close(); } catch (Exception ignored) {}
+        conn = null;
+        epIn = null; epOut = null;
+        incoming.clear();
     }
 
     private void notifyJs() {
@@ -165,6 +171,7 @@ public class AdbUsbHost {
     }
 
     private synchronized String openDevice(UsbDevice dev) {
+        closeTransport();
         try {
             UsbInterface use = null;
             UsbEndpoint in = null, out = null;
@@ -188,7 +195,9 @@ public class AdbUsbHost {
             authSigMode = 0;
             running = true; state = "auth"; message = "ADB 认证中，请在另一台手机允许 USB 调试";
             log("USB opened " + dev.getDeviceName());
-            reader = new Thread(this::readLoop, "yigan-adb-usb-read");
+            final UsbDeviceConnection readConn = conn;
+            final UsbEndpoint readEp = epIn;
+            reader = new Thread(() -> readLoop(readConn, readEp), "yigan-adb-usb-read");
             reader.setDaemon(true); reader.start();
             send(A_CNXN, 0x01000000, 4096, "host::features=shell_v2,cmd,stat_v2".getBytes("UTF-8"));
             notifyJs();
@@ -196,11 +205,11 @@ public class AdbUsbHost {
         } catch (Exception e) { fail("ADB 启动失败：" + e.getMessage()); return status(); }
     }
 
-    private void readLoop() {
+    private void readLoop(UsbDeviceConnection readConn, UsbEndpoint readEp) {
         byte[] h = new byte[24];
         try {
             while (running) {
-                if (!readExact(h, 24)) break;
+                if (!readExact(readConn, readEp, h, 24)) break;
                 ByteBuffer b = ByteBuffer.wrap(h).order(ByteOrder.LITTLE_ENDIAN);
                 int cmd = b.getInt(), a0 = b.getInt(), a1 = b.getInt(), len = b.getInt();
                 b.getInt();
@@ -208,11 +217,12 @@ public class AdbUsbHost {
                 if (magic != (cmd ^ 0xffffffff)) break;
                 if (len < 0 || len > 1024 * 1024) break;
                 byte[] data = new byte[len];
-                if (len > 0 && !readExact(data, len)) break;
+                if (len > 0 && !readExact(readConn, readEp, data, len)) break;
                 log("RX cmd=" + cmd + " a0=" + a0 + " a1=" + a1 + " len=" + len);
                 log("branch AUTH eq=" + (cmd == A_AUTH) + " token=" + (a0 == 1));
                 if (cmd == A_AUTH) {
-                    if (a0 == 1) auth(data);
+                    if ("connected".equals(state)) { log("ignore AUTH after CNXN"); }
+                    else if (a0 == 1) auth(data);
                 } else if (cmd == A_CNXN) {
                     activeLocal = 0; activeRemote = 0;
                     state = "connected"; message = "ADB 已连接，本地代理 127.0.0.1:" + PORT;
@@ -375,10 +385,10 @@ public class AdbUsbHost {
         }
     }
 
-    private boolean readExact(byte[] buf, int len) {
+    private boolean readExact(UsbDeviceConnection c, UsbEndpoint ep, byte[] buf, int len) {
         int off = 0;
         while (off < len && running) {
-            int n = conn.bulkTransfer(epIn, buf, off, len - off, 1500);
+            int n = c.bulkTransfer(ep, buf, off, len - off, 1500);
             if (n <= 0) return false;
             off += n;
         }
