@@ -66,6 +66,7 @@ public class AdbUsbHost {
     private KeyPair keyPair;
     private boolean authSignatureSent = false;
     private boolean authPublicKeySent = false;
+    private int authSigMode = 0;
     private final StringBuilder diag = new StringBuilder();
     private final Handler handler = new Handler(Looper.getMainLooper());
     private UsbDevice pendingDevice;
@@ -179,6 +180,9 @@ public class AdbUsbHost {
             if (conn == null || !conn.claimInterface(use, true)) { fail("无法打开/占用 ADB USB 接口"); return status(); }
             epIn = in; epOut = out;
             keyPair = KeyPairGenerator.getInstance("RSA").generateKeyPair();
+            authSignatureSent = false;
+            authPublicKeySent = false;
+            authSigMode = 0;
             running = true; state = "auth"; message = "ADB 认证中，请在另一台手机允许 USB 调试";
             log("USB opened " + dev.getDeviceName());
             reader = new Thread(this::readLoop, "yigan-adb-usb-read");
@@ -229,30 +233,37 @@ public class AdbUsbHost {
     }
 
     private void auth(byte[] token) {
-        log("auth enter len=" + (token == null ? 0 : token.length) + " sigSent=" + authSignatureSent + " keySent=" + authPublicKeySent);
+        log("auth enter len=" + (token == null ? 0 : token.length) + " sigSent=" + authSignatureSent + " keySent=" + authPublicKeySent + " mode=" + authSigMode);
         try {
             if (authSignatureSent && !authPublicKeySent) {
-                // The first signature was rejected: ask adbd to show the RSA dialog.
                 sendPublicKey();
                 return;
             }
-            // First token, or the token sent after the user allowed the key:
-            // always prove possession with a fresh signature.
-            Signature s = Signature.getInstance("SHA1withRSA");
-            s.initSign(keyPair.getPrivate());
-            s.update(token);
-            byte[] sig = s.sign();
-            log("auth signature generated len=" + sig.length);
+            byte[] sig = signToken(token, authSigMode);
+            log("auth signature mode=" + authSigMode + " len=" + sig.length);
             send(A_AUTH, 2, 0, sig);
             authSignatureSent = true;
             state = "auth";
             message = authPublicKeySent ? "已授权，正在完成 ADB 认证" : "ADB 签名已发送，等待授权";
-            log("TX AUTH signature");
+            log("TX AUTH signature mode=" + authSigMode);
+            authSigMode = (authSigMode + 1) % 3;
             notifyJs();
         } catch (Exception e) {
             log("auth exception " + e);
             fail("ADB 认证失败：" + e.getMessage());
         }
+    }
+
+    private byte[] signToken(byte[] token, int mode) throws Exception {
+        if (mode == 1) {
+            javax.crypto.Cipher c = javax.crypto.Cipher.getInstance("RSA/ECB/PKCS1Padding");
+            c.init(javax.crypto.Cipher.PRIVATE_KEY, keyPair.getPrivate());
+            return c.doFinal(token);
+        }
+        Signature s = Signature.getInstance(mode == 2 ? "SHA256withRSA" : "SHA1withRSA");
+        s.initSign(keyPair.getPrivate());
+        s.update(token);
+        return s.sign();
     }
 
 
@@ -261,6 +272,7 @@ public class AdbUsbHost {
             if (authPublicKeySent) return;
             send(A_AUTH, 3, 0, publicKey().getBytes("UTF-8"));
             authPublicKeySent = true;
+            authSigMode = 0;
             state = "auth"; message = "已发送 ADB 公钥，请在另一台手机点允许";
             log("TX AUTH publickey");
             notifyJs();
