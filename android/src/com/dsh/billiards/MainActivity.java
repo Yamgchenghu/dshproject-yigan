@@ -37,6 +37,8 @@ import android.widget.FrameLayout;
 import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
+import java.net.DatagramSocket;
+import java.net.DatagramPacket;
 import java.util.UUID;
 import java.util.Set;
 import java.util.concurrent.ConcurrentLinkedQueue;
@@ -305,6 +307,14 @@ public class MainActivity extends Activity {
         if (web == null) return;
         try {
             final String js = "window.__nativeHotspotResult&&window.__nativeHotspotResult(" + ok + "," + JSONObject.quote(ssid == null ? "" : ssid) + "," + JSONObject.quote(pass == null ? "" : pass) + "," + JSONObject.quote(error == null ? "" : error) + ")";
+            web.post(() -> web.evaluateJavascript(js, null));
+        } catch (Exception ignored) {}
+    }
+
+    private void discoveryResult(boolean ok, String ip, int port, String error) {
+        if (web == null) return;
+        try {
+            final String js = "window.__nativeDiscoveryResult&&window.__nativeDiscoveryResult(" + ok + "," + JSONObject.quote(ip == null ? "" : ip) + "," + port + "," + JSONObject.quote(error == null ? "" : error) + ")";
             web.post(() -> web.evaluateJavascript(js, null));
         } catch (Exception ignored) {}
     }
@@ -601,6 +611,40 @@ public class MainActivity extends Activity {
                 o.put("active", localOnlyHotspot != null);
                 return o.toString();
             } catch (Exception e) { return "{\"active\":false}"; }
+        }
+
+        @JavascriptInterface
+        public String discoverHost() {
+            io.execute(() -> {
+                DatagramSocket socket = null;
+                try {
+                    socket = new DatagramSocket();
+                    socket.setBroadcast(true);
+                    socket.setSoTimeout(1200);
+                    byte[] probe = "YIGAN_DISCOVER".getBytes(StandardCharsets.UTF_8);
+                    byte[] buf = new byte[512];
+                    for (int i = 0; i < 12; i++) {
+                        try {
+                            socket.send(new DatagramPacket(probe, probe.length, java.net.InetAddress.getByName("255.255.255.255"), 8767));
+                        } catch (Exception ignored) {}
+                        try {
+                            DatagramPacket p = new DatagramPacket(buf, buf.length);
+                            socket.receive(p);
+                            String text = new String(p.getData(), 0, p.getLength(), StandardCharsets.UTF_8);
+                            int port = 8765;
+                            try { port = new org.json.JSONObject(text).optInt("port", 8765); } catch (Exception ignored) {}
+                            discoveryResult(true, p.getAddress().getHostAddress(), port, "");
+                            return;
+                        } catch (Exception ignored) {}
+                    }
+                    discoveryResult(false, "", 0, "未发现主机，请确认在同一 USB/局域网网络");
+                } catch (Exception e) {
+                    discoveryResult(false, "", 0, String.valueOf(e.getMessage()));
+                } finally {
+                    try { if (socket != null) socket.close(); } catch (Exception ignored) {}
+                }
+            });
+            return "{\"ok\":true,\"searching\":true}";
         }
 
         @JavascriptInterface
