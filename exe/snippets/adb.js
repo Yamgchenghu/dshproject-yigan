@@ -36,6 +36,10 @@ function openAdbModal() {
 /* 「本机作为 ADB Host」按钮在 EXE 下改为：开服并建立 adb reverse 隧道（手机连进来）。 */
 function adbStart() {
   if (!adbBridge()) { showToast('ADB 隧道需要 EXE', true); return; }
+  // 上游 1.4.49 的防连点：2.5 秒内不接受重复点击，避免重复建隧道
+  const btn = $('#adbConnectBtn');
+  if (btn && btn.disabled) return;
+  if (btn) { btn.disabled = true; setTimeout(() => { if (btn) btn.disabled = false; }, 2500); }
   LAN.web = false;
   LAN.proto = 'adb';
   const cb = $('#lanWebMode');
