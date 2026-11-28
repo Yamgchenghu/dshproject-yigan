@@ -107,8 +107,10 @@
       <div class="segment mode-seg">
         <button data-mode="8ball" class="active"><b>经典八球</b><small>全色 / 花色 / 黑八</small></button>
         <button data-mode="9ball"><b>九球</b><small>1 → 9 顺序</small></button>
+        <button data-mode="10ball"><b>十球</b><small>1 → 10 顺序</small></button>
         <button data-mode="rotation"><b>轮转</b><small>最低球先碰</small></button>
         <button data-mode="snooker"><b>斯诺克</b><small>红球 / 彩球 / 计分</small></button>
+        <button data-mode="snooker6"><b>6 红球</b><small>短局斯诺克</small></button>
       </div>
     </div>
 
@@ -179,7 +181,7 @@
         <h3>对局</h3>
         <div class="field-row">
           <label class="field"><span>玩法模式</span>
-            <select id="setMode"><option value="8ball">经典八球</option><option value="9ball">九球</option><option value="rotation">轮转追分</option><option value="snooker">斯诺克（简化）</option></select>
+            <select id="setMode"><option value="8ball">经典八球</option><option value="9ball">九球</option><option value="10ball">十球</option><option value="rotation">轮转追分</option><option value="snooker">斯诺克（简化）</option><option value="snooker6">6 红球斯诺克</option></select>
           </label>
           <label class="field"><span>对手</span>
             <select id="setOpponent"><option value="local">本地 AI</option><option value="api">大模型 API</option><option value="human">双人同机</option><option value="lan">局域网联机</option></select>
@@ -231,7 +233,7 @@
         <h3>关于</h3>
         <div class="about-row">
           <span>一杆清台</span>
-          <button type="button" id="versionTap" title="连续点击 7 次开启开发者模式">v1.4.20</button>
+          <button type="button" id="versionTap" title="连续点击 7 次开启开发者模式">v1.4.21</button>
           <span id="devState">开发者模式未开启</span>
         </div>
         <button type="button" id="devOpenTerm" class="ghost dev-open" hidden>打开 $shell</button>
