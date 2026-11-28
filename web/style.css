@@ -805,3 +805,8 @@ body.replay-mode .replay-top{flex:0 0 auto}
 .ai-profile-bar label{display:flex;align-items:center;gap:6px;font-size:9px;color:var(--muted);flex:1;min-width:0}
 .ai-profile-bar select{flex:1;min-width:0;height:27px;border-radius:6px;border:1px solid rgba(255,255,255,.1);background:#101813;color:#c6d4cc;font-size:9px;padding:0 6px}
 .ai-profile-bar button{height:27px;padding:0 9px;border-radius:5px;border:1px solid rgba(227,193,115,.22);background:rgba(227,193,115,.05);color:var(--gold);font-size:9px}
+.lan-web-toggle{display:flex;align-items:center;gap:6px;margin:0 18px 6px;font-size:9px;color:#8fa397}
+.lan-web-toggle input{accent-color:var(--gold);width:12px;height:12px}
+.lan-web-toggle.disabled{opacity:.55}
+#lanWebHostRow{margin-bottom:8px}
+#lanWebHostBtn{width:100%}

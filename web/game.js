@@ -3280,7 +3280,115 @@ const LAN = {
   guestName: '远程玩家',
   connecting: false,
   lastShotV: 0,
+  web: false,
+  code: '',
 };
+
+const WEB_LAN = { peer: null, conn: null, requests: [], pending: new Map(), code: '', joined: false };
+
+function webLanSupported() { return typeof window.Peer === 'function'; }
+function webLanEnabled() { const cb = $('#lanWebMode'); return !!(cb && cb.checked); }
+
+function webLanReset() {
+  try { if (WEB_LAN.conn) WEB_LAN.conn.close(); } catch (e) {}
+  try { if (WEB_LAN.peer) WEB_LAN.peer.destroy(); } catch (e) {}
+  WEB_LAN.peer = null; WEB_LAN.conn = null; WEB_LAN.requests = []; WEB_LAN.pending.clear(); WEB_LAN.code = ''; WEB_LAN.joined = false;
+}
+
+function webRoomCode() {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let c = '';
+  for (let i = 0; i < 6; i++) c += chars[Math.floor(Math.random() * chars.length)];
+  return c;
+}
+
+function webHostStart() {
+  if (!webLanSupported()) return Promise.reject(new Error('PeerJS 未加载'));
+  webLanReset();
+  const code = webRoomCode();
+  WEB_LAN.code = code;
+  LAN.code = code;
+  return new Promise((resolve, reject) => {
+    const peer = new Peer('yigan-' + code, { debug: 0 });
+    WEB_LAN.peer = peer;
+    let opened = false;
+    peer.on('open', () => {
+      opened = true;
+      resolve(code);
+    });
+    peer.on('error', (err) => {
+      if (!opened) reject(new Error(err.type || err.message || 'PeerJS error'));
+      else showToast('跨端联机错误：' + (err.type || err.message || ''), true);
+    });
+    peer.on('connection', (conn) => {
+      if (WEB_LAN.conn) { try { conn.close(); } catch (e) {} return; }
+      WEB_LAN.conn = conn;
+      LAN.connected = false;
+      conn.on('open', () => { LAN.connected = true; updateLanUI(); });
+      conn.on('data', (data) => {
+        if (!data || data.t !== 'req') return;
+        WEB_LAN.requests.push({ id: String(data.id), body: String(data.body || '{}') });
+      });
+      conn.on('close', () => {
+        if (WEB_LAN.conn === conn) WEB_LAN.conn = null;
+        LAN.connected = false;
+        updateLanUI();
+        showToast('跨端连接已断开', true);
+      });
+    });
+  });
+}
+
+async function webGuestConnect(code) {
+  if (!webLanSupported()) throw new Error('PeerJS 未加载');
+  webLanReset();
+  const room = String(code || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (room.length < 4) throw new Error('配对码格式不对');
+  WEB_LAN.code = room;
+  LAN.code = room;
+  return new Promise((resolve, reject) => {
+    const peer = new Peer({ debug: 0 });
+    WEB_LAN.peer = peer;
+    let settled = false;
+    const fail = (msg) => { if (!settled) { settled = true; reject(new Error(msg)); } };
+    peer.on('open', () => {
+      const conn = peer.connect('yigan-' + room, { reliable: true });
+      WEB_LAN.conn = conn;
+      conn.on('open', () => { settled = true; resolve(conn); });
+      conn.on('data', (data) => {
+        if (!data || data.t !== 'res') return;
+        const p = WEB_LAN.pending.get(String(data.id));
+        if (!p) return;
+        WEB_LAN.pending.delete(String(data.id));
+        clearTimeout(p.timer);
+        p.resolve(String(data.body || '{}'));
+      });
+      conn.on('close', () => { LAN.connected = false; updateLanUI(); showToast('跨端连接已断开', true); });
+    });
+    peer.on('error', (err) => fail(err.type || err.message || 'PeerJS error'));
+    setTimeout(() => fail('连接超时'), 12000);
+  });
+}
+
+function webRequest(body) {
+  return new Promise((resolve, reject) => {
+    if (!WEB_LAN.conn) { reject(new Error('跨端连接未建立')); return; }
+    const id = 'w' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    const timer = setTimeout(() => { WEB_LAN.pending.delete(id); reject(new Error('主机响应超时')); }, 7000);
+    WEB_LAN.pending.set(id, { resolve, reject, timer });
+    try {
+      WEB_LAN.conn.send({ t: 'req', id, body: JSON.stringify(body) });
+    } catch (e) {
+      clearTimeout(timer); WEB_LAN.pending.delete(id); reject(e);
+    }
+  }).then((text) => {
+    let data;
+    try { data = JSON.parse(text); } catch (e) { throw new Error('主机返回格式错误'); }
+    if (!data.ok && data.error) throw new Error(data.error);
+    return data;
+  });
+}
+
 
 function lanBridge() {
   return !!(window.Android && typeof window.Android.lanStart === 'function');
@@ -3300,33 +3408,54 @@ function lanStatus(el, text, tone = '') {
 
 function updateLanUI() {
   const hostBtn = $('#lanHostBtn');
+  const webHostBtn = $('#lanWebHostBtn');
   const hostStatus = $('#lanHostStatus');
   const addr = $('#lanAddress');
   const hostNew = $('#lanHostNew');
   const leave = $('#lanLeave');
   if (!hostBtn) return;
-  hostBtn.disabled = !!LAN.hostRunning;
-  hostBtn.textContent = LAN.hostRunning ? '运行中' : '开启服务器';
+  const native = lanBridge();
+  const webMode = webLanEnabled() || !native;
+  const toggle = $('#lanWebMode');
+  if (toggle) {
+    if (!native) { toggle.checked = true; toggle.disabled = true; toggle.closest('.lan-web-toggle').classList.add('disabled'); }
+    else toggle.disabled = !!LAN.hostRunning || !!LAN.role;
+  }
+  const portRow = $('#lanPortRow');
+  const webRow = $('#lanWebHostRow');
+  if (portRow) portRow.hidden = webMode;
+  if (webRow) webRow.hidden = !webMode;
+  if (hostBtn) { hostBtn.disabled = !!LAN.hostRunning; hostBtn.textContent = LAN.hostRunning ? '运行中' : '开启服务器'; }
+  if (webHostBtn) { webHostBtn.disabled = !!LAN.hostRunning; webHostBtn.textContent = LAN.hostRunning ? '配对码已生成' : '生成配对码'; }
   if (hostNew) hostNew.hidden = !(G && G.net && G.net.role === 'host');
   if (leave) leave.hidden = !(LAN.role || LAN.hostRunning);
   if (LAN.hostRunning) {
     if (LAN.connected) lanStatus('#lanHostStatus', `已连接：${LAN.guestName}`, 'ok');
-    else lanStatus('#lanHostStatus', '等待玩家加入…', '');
-    const lines = LAN.ips.length ? LAN.ips.map((ip) => `${ip}:${LAN.port}`).join('\n') : '未检测到局域网 IP\n请确认 Wi-Fi 已连接';
-    addr.textContent = lines;
+    else lanStatus('#lanHostStatus', webMode ? '等待另一台设备输入配对码…' : '等待玩家加入…', '');
+    if (LAN.web) {
+      addr.textContent = LAN.code ? `配对码：${LAN.code}
+在另一台设备选“跨端联机”并输入此码` : '正在生成配对码…';
+    } else {
+      const lines = LAN.ips.length ? LAN.ips.map((ip) => `${ip}:${LAN.port}`).join('\n') : '未检测到局域网 IP\n请确认 Wi-Fi 已连接';
+      addr.textContent = lines;
+    }
     addr.style.whiteSpace = 'pre-line';
   } else {
-    lanStatus('#lanHostStatus', lanBridge() ? '未开启' : '浏览器预览不支持开服，请用 APK', lanBridge() ? '' : 'bad');
+    lanStatus('#lanHostStatus', webMode ? '未开启 · 跨端联机' : '未开启', '');
     addr.textContent = '—';
     addr.style.whiteSpace = '';
   }
+  const joinLabel = $('#lanJoinLabel');
+  const joinAddr = $('#lanJoinAddr');
+  if (joinLabel) joinLabel.textContent = webMode ? '配对码' : '主机地址';
+  if (joinAddr) joinAddr.placeholder = webMode ? 'ABC123' : '192.168.1.10:8765';
   const joinBtn = $('#lanJoinBtn');
   if (joinBtn) {
     joinBtn.disabled = LAN.connecting || (G && G.net && G.net.role === 'guest');
-    joinBtn.textContent = LAN.connecting ? '连接中…' : '连接服务器';
+    joinBtn.textContent = LAN.connecting ? '连接中…' : (webMode ? '加入配对码' : '连接服务器');
   }
   if (G && G.net && G.net.role === 'guest' && LAN.connected) {
-    lanStatus('#lanJoinStatus', `已连接 ${LAN.hostUrl.replace('http://', '')}`, 'ok');
+    lanStatus('#lanJoinStatus', LAN.web ? `已连接 · 配对码 ${LAN.code}` : `已连接 ${LAN.hostUrl.replace('http://', '')}`, 'ok');
   }
 }
 
@@ -3338,13 +3467,35 @@ function openLanModal(tab) {
   updateLanUI();
 }
 
-function lanStartHost() {
-  if (!lanBridge()) {
-    showToast('浏览器预览不支持开服，请使用 APK', true);
-    updateLanUI();
+async function lanStartHost() {
+  if (LAN.hostRunning) return;
+  const useWeb = webLanEnabled() || !lanBridge();
+  if (useWeb) {
+    if (!webLanSupported()) { lanStatus('#lanHostStatus', 'PeerJS 未加载，无法跨端开服', 'bad'); return; }
+    lanStatus('#lanHostStatus', '正在生成配对码…', '');
+    try {
+      const code = await webHostStart();
+      LAN.role = 'host';
+      LAN.hostRunning = true;
+      LAN.web = true;
+      LAN.port = 0;
+      LAN.ips = [];
+      LAN.connected = false;
+      LAN.version = 0;
+      LAN.events = [];
+      LAN.lastShotV = 0;
+      LAN.guestName = '远程玩家';
+      LAN.code = code;
+      clearInterval(LAN.hostTimer);
+      LAN.hostTimer = setInterval(lanPollHost, 80);
+      updateLanUI();
+      showToast('配对码：' + code);
+    } catch (e) {
+      lanStatus('#lanHostStatus', '开服失败：' + (e && e.message ? e.message : e), 'bad');
+    }
     return;
   }
-  if (LAN.hostRunning) return;
+  if (!lanBridge()) { showToast('当前环境不支持开服', true); return; }
   const input = $('#lanPort');
   const port = clamp(parseInt(input && input.value ? input.value : '8765', 10) || 8765, 1024, 65535);
   let result;
@@ -3356,6 +3507,7 @@ function lanStartHost() {
   }
   LAN.role = 'host';
   LAN.hostRunning = true;
+  LAN.web = false;
   LAN.port = result.port || port;
   LAN.ips = Array.isArray(result.ips) ? result.ips : [];
   LAN.connected = false;
@@ -3369,21 +3521,30 @@ function lanStartHost() {
 }
 
 function lanPollHost() {
-  if (!LAN.hostRunning || !lanBridge()) return;
-  let raw = '[]';
-  try { raw = window.Android.lanPoll() || '[]'; } catch (e) { return; }
+  if (!LAN.hostRunning) return;
   let requests;
-  try { requests = JSON.parse(raw); } catch (e) { return; }
+  if (LAN.web) {
+    requests = WEB_LAN.requests.splice(0);
+  } else {
+    if (!lanBridge()) return;
+    let raw = '[]';
+    try { raw = window.Android.lanPoll() || '[]'; } catch (e) { return; }
+    try { requests = JSON.parse(raw); } catch (e) { return; }
+  }
   if (!Array.isArray(requests)) return;
   for (const req of requests) {
     let body = {};
     try { body = JSON.parse(req.body || '{}'); } catch (e) { /* ignore */ }
     let response;
     try { response = lanHandleHostRequest(body); }
-    catch (e) {
-      response = { ok: false, error: e && e.message ? e.message : 'host error' };
-    }
-    try { window.Android.lanReply(req.id, JSON.stringify(response)); } catch (e) { /* ignore */ }
+    catch (e) { response = { ok: false, error: e && e.message ? e.message : 'host error' }; }
+    try {
+      if (LAN.web) {
+        if (WEB_LAN.conn) WEB_LAN.conn.send({ t: 'res', id: String(req.id), body: JSON.stringify(response) });
+      } else {
+        window.Android.lanReply(req.id, JSON.stringify(response));
+      }
+    } catch (e) { /* ignore */ }
   }
 }
 
@@ -3582,6 +3743,7 @@ function applyLanState(snap) {
 }
 
 async function lanPost(body) {
+  if (LAN.web) return webRequest(body);
   if (!LAN.hostUrl) throw new Error('尚未连接');
   const res = await httpPost(LAN.hostUrl + '/sync', { 'Content-Type': 'application/json' }, JSON.stringify(body));
   if (res.status < 200 || res.status >= 300) throw new Error('HTTP ' + res.status);
@@ -3594,15 +3756,26 @@ async function lanPost(body) {
 async function lanJoin() {
   if (LAN.connecting) return;
   const raw = ($('#lanJoinAddr').value || '').trim().replace(/^https?:\/\//, '').replace(/\/+$/, '');
-  if (!raw) { lanStatus('#lanJoinStatus', '请填写主机地址', 'bad'); return; }
-  let address = raw;
-  if (!/:\d+$/.test(address)) address += ':8765';
+  if (!raw) { lanStatus('#lanJoinStatus', '请填写' + (webLanEnabled() || !lanBridge() ? '配对码' : '主机地址'), 'bad'); return; }
   const name = ($('#lanJoinName').value || '远程玩家').trim().slice(0, 12) || '远程玩家';
+  const useWeb = webLanEnabled() || !lanBridge();
   LAN.connecting = true;
   lanStatus('#lanJoinStatus', '连接中…', '');
   updateLanUI();
-  LAN.hostUrl = 'http://' + address;
   try {
+    if (useWeb) {
+      await webGuestConnect(raw);
+      LAN.web = true;
+      LAN.code = raw.toUpperCase();
+      LAN.hostUrl = 'peer:' + LAN.code;
+      LAN.port = 0;
+    } else {
+      let address = raw;
+      if (!/:\d+$/.test(address)) address += ':8765';
+      LAN.web = false;
+      LAN.hostUrl = 'http://' + address;
+      LAN.port = parseInt(address.split(':').pop(), 10) || 8765;
+    }
     const res = await lanPost({ join: true, name });
     if (!res.state) throw new Error('房主没有返回对局');
     hideWelcome();
@@ -3614,7 +3787,6 @@ async function lanJoin() {
       hostUrl: LAN.hostUrl, stateTimer: 0,
     };
     LAN.role = 'guest';
-    LAN.port = parseInt(address.split(':').pop(), 10) || 8765;
     LAN.connected = true;
     LAN.version = res.version || 0;
     LAN.events = [];
@@ -3629,7 +3801,8 @@ async function lanJoin() {
   } catch (e) {
     LAN.connected = false;
     lanStatus('#lanJoinStatus', '连接失败：' + (e && e.message ? e.message : '网络错误'), 'bad');
-    showToast('连接失败，请检查地址', true);
+    showToast('连接失败，请检查' + (useWeb ? '配对码' : '地址'), true);
+    webLanReset();
   } finally {
     LAN.connecting = false;
     updateLanUI();
@@ -3751,15 +3924,18 @@ function lanLeave() {
   LAN.hostTimer = null;
   LAN.guestTimer = null;
   LAN.pollBusy = false;
-  if (LAN.hostRunning && lanBridge()) {
+  if (LAN.hostRunning && lanBridge() && !LAN.web) {
     try { window.Android.lanStop(); } catch (e) { /* ignore */ }
   }
+  if (LAN.web) webLanReset();
   LAN.hostRunning = false;
   LAN.connected = false;
   LAN.role = null;
   LAN.hostUrl = '';
   LAN.failures = 0;
   LAN.lastShotV = 0;
+  LAN.web = false;
+  LAN.code = '';
   if (G && G.net) {
     clearTimeout(G.net.stateTimer);
     clearTimeout(G.net.pendingTimer);
@@ -4396,7 +4572,7 @@ function bindReplay() {
    开发者终端 $shell / #root
    仅游戏内控制台，不涉及 Android 系统权限。
    ============================================================ */
-const APP_VERSION = '1.4.5';
+const APP_VERSION = '1.4.7';
 const ROOT_TOTP_SECRET = 'W7C2KZRUDJR5WZ7ZAO6O57OUIAQWJYCS';
 const ROOT_TOTP_PERIOD = 100; // seconds
 const ROOT_UNLOCK_MS = 30 * 60 * 1000;
@@ -5828,6 +6004,17 @@ async function saveSettingsAndStart() {
   newGame({ mode: S.mode, seats: S.seats });
 }
 
+function returnHome() {
+  clearTimeout(aiTimer);
+  aiToken++;
+  if (G) { G.aiThinking = false; G.aiPlan = null; }
+  if (LAN.hostRunning || (G && G.net)) lanLeave();
+  closeAllModals();
+  $('#overModal').classList.remove('show');
+  showWelcome();
+  updateWelcome();
+}
+
 /* ---------------- event wiring ---------------- */
 function bindEvents() {
   bindCueDock();
@@ -5923,6 +6110,7 @@ function bindEvents() {
   $('#aiProfileDel').addEventListener('click', deleteAiProfile);
   $('#startGame').addEventListener('click', startGame);
   $('#welcomeLan').addEventListener('click', () => { saveSettings(); openLanModal('host'); });
+  $('#settingsHome').addEventListener('click', returnHome);
   $('#welcomeSettings').addEventListener('click', openSettings);
 
   // settings
@@ -5968,10 +6156,13 @@ function bindEvents() {
     if (b) lanSwitchTab(b.dataset.lanTab);
   });
   $('#lanHostBtn').addEventListener('click', () => lanStartHost());
+  $('#lanWebHostBtn').addEventListener('click', () => lanStartHost());
+  $('#lanWebMode').addEventListener('change', () => { if (!LAN.hostRunning && !LAN.role) { LAN.web = webLanEnabled(); updateLanUI(); } });
   $('#lanLeave').addEventListener('click', () => lanLeave());
   $('#lanHostNew').addEventListener('click', () => lanHostRestart());
   $('#lanJoinBtn').addEventListener('click', () => lanJoin());
   $('#lanJoinAddr').addEventListener('keydown', (e) => { if (e.key === 'Enter') lanJoin(); });
+  if (!lanBridge()) { const cb = $('#lanWebMode'); if (cb) { cb.checked = true; cb.disabled = true; const wrap = cb.closest('.lan-web-toggle'); if (wrap) wrap.classList.add('disabled'); } }
 
   // over
   $('#overAgain').addEventListener('click', () => {
@@ -6082,7 +6273,7 @@ window.__billiards = {
   chooseAiCuePosition, aiTakeShot, maybeAi, aimPreview, simulateStep, callLLM, askModel, parseModelChoice, modelAngleCandidate, isAI, isHumanTurn, simulateShotInSandbox, aiThinkRounds, stateForModel, askModelWithSandbox,
   runTerminalCommand, DEV, PHYS,
   get recorder() { return RECORDER; }, get replays() { return REPLAYS; }, get replayActive() { return REPLAY_ACTIVE; }, openReplay, closeReplay,
-  get paused() { return paused; },
+  get paused() { return paused; }, LAN, WEB_LAN,
   get view() { return view; },
   moveCueTo, prepareCueForHand,
   setPaused(v) { paused = !!v; },

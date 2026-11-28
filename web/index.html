@@ -228,7 +228,7 @@
         <h3>关于</h3>
         <div class="about-row">
           <span>一杆清台</span>
-          <button type="button" id="versionTap" title="连续点击 7 次开启开发者模式">v1.4.5</button>
+          <button type="button" id="versionTap" title="连续点击 7 次开启开发者模式">v1.4.7</button>
           <span id="devState">开发者模式未开启</span>
         </div>
         <button type="button" id="devOpenTerm" class="ghost dev-open" hidden>打开 $shell</button>
@@ -236,6 +236,7 @@
       <p class="fineprint">修改模式或对手后，保存会开始新的一局。大模型只负责从合法候选中选杆，几何计算由本地引擎完成。</p>
     </div>
     <div class="modal-actions">
+      <button class="ghost" id="settingsHome">返回主页</button>
       <button class="ghost" data-close="settingsModal">取消</button>
       <button class="primary" id="saveSettings">保存并开局</button>
     </div>
@@ -293,20 +294,22 @@
       <button data-lan-tab="host" class="active">开服</button>
       <button data-lan-tab="join">加入</button>
     </div>
+    <label class="lan-web-toggle"><input type="checkbox" id="lanWebMode"><i></i><span>跨端联机（网页 / APK，PeerJS 配对码）</span></label>
     <div class="lan-scroll">
       <section data-lan-pane="host">
         <p class="lan-lead">同一 Wi-Fi 下开一个房间，朋友输入地址加入。房主先手。</p>
-        <div class="field-row lan-start-row">
+        <div class="field-row lan-start-row" id="lanPortRow">
           <label class="field"><span>端口</span><input id="lanPort" type="number" inputmode="numeric" value="8765" min="1024" max="65535"></label>
           <button id="lanHostBtn" class="primary">开启服务器</button>
         </div>
+        <div id="lanWebHostRow" hidden><button id="lanWebHostBtn" class="primary">生成配对码</button></div>
         <div class="lan-status" id="lanHostStatus">未开启</div>
         <div class="lan-address" id="lanAddress">—</div>
         <p class="lan-note">把上面的地址告诉朋友；需要同一局域网，且手机未被防火墙隔离。</p>
       </section>
       <section data-lan-pane="join" hidden>
         <p class="lan-lead">输入房主屏幕上显示的地址。</p>
-        <label class="field"><span>主机地址</span><input id="lanJoinAddr" placeholder="192.168.1.10:8765" autocomplete="off" spellcheck="false"></label>
+        <label class="field"><span id="lanJoinLabel">主机地址</span><input id="lanJoinAddr" placeholder="192.168.1.10:8765" autocomplete="off" spellcheck="false"></label>
         <label class="field"><span>你的名字</span><input id="lanJoinName" value="远程玩家" maxlength="12" autocomplete="off"></label>
         <button id="lanJoinBtn" class="primary">连接服务器</button>
         <div class="lan-status" id="lanJoinStatus">未连接</div>
@@ -383,6 +386,7 @@
 </div>
 
 <div class="toast" id="toast"></div>
+<script src="peerjs.min.js"></script>
 <script src="game.js"></script>
 </body>
 </html>
