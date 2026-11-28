@@ -241,7 +241,7 @@
         <h3>关于</h3>
         <div class="about-row">
           <span>一杆清台</span>
-          <button type="button" id="versionTap" title="连续点击 7 次开启开发者模式">v1.4.36</button>
+          <button type="button" id="versionTap" title="连续点击 7 次开启开发者模式">v1.4.37</button>
           <span id="devState">开发者模式未开启</span>
         </div>
         <button type="button" id="devOpenTerm" class="ghost dev-open" hidden>打开 $shell</button>
@@ -322,6 +322,14 @@
       <button class="ghost" id="btSettings">打开系统蓝牙设置/配对</button>
     </div>
     <p class="protocol-note">需要双方先在系统蓝牙中配对；HTML 不支持蓝牙 Classic。</p>
+  </div>
+</div>
+
+<div class="overlay" id="versionWarnModal">
+  <div class="modal protocol-modal">
+    <div class="modal-head"><div><div class="eyebrow">VERSION</div><h2>版本不一致</h2></div><button class="x" data-close="versionWarnModal">✕</button></div>
+    <p class="protocol-note" id="versionWarnText"></p>
+    <div class="modal-actions"><button class="primary" data-close="versionWarnModal">知道了，继续</button></div>
   </div>
 </div>
 
