@@ -3818,6 +3818,7 @@ window.__nativeAdbStatus = function (json) {
   try { st = JSON.parse(json || '{}'); } catch (e) {}
   const el = $('#adbStatus');
   if (el) el.textContent = `状态：${st.state || 'idle'}\n${st.message || ''}\n${(st.log || '').slice(-1200)}`;
+  const btn = $('#adbConnectBtn'); if (btn) btn.disabled = false;
   if (st.ok) showToast('ADB 已连接：可以加入 127.0.0.1:8765');
 };
 
@@ -3832,6 +3833,8 @@ function openAdbModal() {
 
 function adbStart() {
   if (!window.Android || typeof window.Android.adbUsbStart !== 'function') return;
+  const btn = $('#adbConnectBtn');
+  if (btn) { btn.disabled = true; setTimeout(() => { if (btn) btn.disabled = false; }, 2500); }
   try {
     const r = JSON.parse(window.Android.adbUsbStart());
     const el = $('#adbStatus'); if (el) el.textContent = `状态：${r.state || (r.error ? 'error' : 'starting')}\n${r.message || r.error || ''}\n${(r.log || '').slice(-1200)}`;
@@ -6108,7 +6111,7 @@ function bindReplay() {
    开发者终端 $shell / #root
    仅游戏内控制台，不涉及 Android 系统权限。
    ============================================================ */
-const APP_VERSION = '1.4.48';
+const APP_VERSION = '1.4.49';
 const ROOT_TOTP_SECRET = 'W7C2KZRUDJR5WZ7ZAO6O57OUIAQWJYCS';
 const ROOT_TOTP_PERIOD = 100; // seconds
 const ROOT_UNLOCK_MS = 30 * 60 * 1000;
