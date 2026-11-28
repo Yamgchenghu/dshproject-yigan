@@ -26,9 +26,12 @@ import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.security.KeyFactory;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.security.Signature;
+import java.security.spec.PKCS8EncodedKeySpec;
+import java.security.spec.X509EncodedKeySpec;
 import java.security.interfaces.RSAPublicKey;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.CountDownLatch;
@@ -179,7 +182,7 @@ public class AdbUsbHost {
             conn = usb.openDevice(dev);
             if (conn == null || !conn.claimInterface(use, true)) { fail("无法打开/占用 ADB USB 接口"); return status(); }
             epIn = in; epOut = out;
-            keyPair = KeyPairGenerator.getInstance("RSA").generateKeyPair();
+            keyPair = loadOrCreateKey();
             authSignatureSent = false;
             authPublicKeySent = false;
             authSigMode = 0;
@@ -279,6 +282,30 @@ public class AdbUsbHost {
         } catch (Exception e) { fail("ADB 公钥失败：" + e.getMessage()); }
     }
 
+
+    private KeyPair loadOrCreateKey() throws Exception {
+        android.content.SharedPreferences p = activity.getSharedPreferences("yigan_adb", Context.MODE_PRIVATE);
+        String priv = p.getString("private", "");
+        String pub = p.getString("public", "");
+        if (!priv.isEmpty() && !pub.isEmpty()) {
+            try {
+                KeyFactory kf = KeyFactory.getInstance("RSA");
+                java.security.PrivateKey sk = kf.generatePrivate(new PKCS8EncodedKeySpec(Base64.decode(priv, Base64.NO_WRAP)));
+                java.security.PublicKey pk = kf.generatePublic(new X509EncodedKeySpec(Base64.decode(pub, Base64.NO_WRAP)));
+                log("RSA key loaded");
+                return new KeyPair(pk, sk);
+            } catch (Exception e) { log("RSA load failed " + e); }
+        }
+        KeyPair kp = KeyPairGenerator.getInstance("RSA").generateKeyPair();
+        try {
+            p.edit()
+                .putString("private", Base64.encodeToString(kp.getPrivate().getEncoded(), Base64.NO_WRAP))
+                .putString("public", Base64.encodeToString(kp.getPublic().getEncoded(), Base64.NO_WRAP))
+                .apply();
+        } catch (Exception ignored) {}
+        log("RSA key generated");
+        return kp;
+    }
 
     private String publicKey() {
         try {
