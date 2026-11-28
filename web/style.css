@@ -868,3 +868,6 @@ body.replay-mode .replay-top{flex:0 0 auto}
 }
 .rt-line.rt-legend{color:#84998c;font-size:8px;line-height:1.6;border-top:1px solid rgba(255,255,255,.06);padding-top:3px;margin-top:2px}
 .replay-caption{font-weight:500}
+.replay-think-prompt .rtp-model{display:flex;align-items:center;gap:6px;margin-bottom:7px;font-size:8px;color:#8fa397}
+.replay-think-prompt .rtp-model span{flex:0 0 auto}
+.replay-think-prompt .rtp-model select{flex:1;min-width:0;height:24px;border-radius:4px;border:1px solid rgba(255,255,255,.1);background:#101813;color:#c6d4cc;font-size:8px;padding:0 5px}
