@@ -4096,7 +4096,7 @@ function refreshBtDevices() {
   let list = [];
   try { list = JSON.parse(window.Android.btBonded ? window.Android.btBonded() : '[]'); } catch (e) {}
   sel.innerHTML = list.map((d) => `<option value="${esc(d.address)}">${esc(d.name)} · ${esc(d.address)}</option>`).join('');
-  if (!list.length) sel.innerHTML = '<option value="">没有已配对设备，请先去系统蓝牙配对</option>';
+  if (!list.length) sel.innerHTML = '<option value="">没有已配对手机，请先在系统蓝牙里配对另一台手机（不是手表）</option>';
 }
 
 async function btHostStart() {
@@ -4155,7 +4155,7 @@ async function btFinishJoin() {
     showToast('已通过蓝牙加入');
     if (res.versionMismatch) showVersionWarning({ hostVersion: res.hostVersion, clientVersion: res.clientVersion || APP_VERSION, hostNetVersion: res.hostNetVersion, clientNetVersion: res.clientNetVersion });
   } catch (e) {
-    showToast('蓝牙加入失败：' + (e && e.message ? e.message : e), true);
+    showToast('蓝牙连接失败：确认对方已点“作为房主”，并选的是另一台手机；' + (e && e.message ? e.message : e), true);
   } finally {
     BT_LAN.joining = false;
   }
@@ -4164,7 +4164,7 @@ async function btFinishJoin() {
 async function btJoin() {
   if (!btBridge()) return;
   const address = $('#btDevices').value;
-  if (!address) { showToast('先选择已配对设备', true); return; }
+  if (!address) { showToast('先选择已配对的另一台手机，不是手表/耳机', true); return; }
   BT_LAN.role = 'guest';
   LAN.bt = true;
   LAN.hostUrl = 'bt://';
@@ -6104,7 +6104,7 @@ function bindReplay() {
    开发者终端 $shell / #root
    仅游戏内控制台，不涉及 Android 系统权限。
    ============================================================ */
-const APP_VERSION = '1.4.38';
+const APP_VERSION = '1.4.39';
 const ROOT_TOTP_SECRET = 'W7C2KZRUDJR5WZ7ZAO6O57OUIAQWJYCS';
 const ROOT_TOTP_PERIOD = 100; // seconds
 const ROOT_UNLOCK_MS = 30 * 60 * 1000;
