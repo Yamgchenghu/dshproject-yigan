@@ -627,7 +627,14 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
-        public String adbUsbStart() { try { return adbUsbHost == null ? "{\"ok\":false,\"error\":\"ADB 未初始化\"}" : adbUsbHost.start(); } catch (Exception e) { return "{\"ok\":false,\"error\":" + JSONObject.quote(e.getMessage()) + "}"; } }
+        public String adbUsbStart() {
+            try {
+                if (adbUsbHost == null) adbUsbHost = new AdbUsbHost(MainActivity.this);
+                return adbUsbHost.start();
+            } catch (Exception e) {
+                return "{\"ok\":false,\"error\":" + JSONObject.quote(e.getMessage() == null ? "ADB 初始化失败" : e.getMessage()) + "}";
+            }
+        }
 
         @JavascriptInterface
         public String adbUsbStatus() { try { return adbUsbHost == null ? "{}" : adbUsbHost.status(); } catch (Exception e) { return "{}"; } }
