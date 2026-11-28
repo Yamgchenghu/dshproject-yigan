@@ -271,29 +271,31 @@ public class AdbUsbHost {
         }
     }
 
+    private static final byte[] SHA1_DIGEST_INFO = new byte[]{
+        0x30, 0x21, 0x30, 0x09, 0x06, 0x05, 0x2b, 0x0e,
+        0x03, 0x02, 0x1a, 0x05, 0x00, 0x04, 0x14
+    };
+
     private byte[] signToken(byte[] token, int mode) throws Exception {
+        if (mode == 0) {
+            // adb uses RSA PKCS#1 v1.5 over SHA1 DigestInfo + the 20-byte token,
+            // i.e. the token is already the digest and must NOT be hashed again.
+            byte[] data = new byte[SHA1_DIGEST_INFO.length + token.length];
+            System.arraycopy(SHA1_DIGEST_INFO, 0, data, 0, SHA1_DIGEST_INFO.length);
+            System.arraycopy(token, 0, data, SHA1_DIGEST_INFO.length, token.length);
+            javax.crypto.Cipher c = javax.crypto.Cipher.getInstance("RSA/ECB/PKCS1Padding");
+            c.init(javax.crypto.Cipher.PRIVATE_KEY, keyPair.getPrivate());
+            return c.doFinal(data);
+        }
         if (mode == 1) {
             javax.crypto.Cipher c = javax.crypto.Cipher.getInstance("RSA/ECB/PKCS1Padding");
             c.init(javax.crypto.Cipher.PRIVATE_KEY, keyPair.getPrivate());
             return c.doFinal(token);
         }
-        Signature s = Signature.getInstance(mode == 2 ? "SHA256withRSA" : "SHA1withRSA");
+        Signature s = Signature.getInstance("SHA1withRSA");
         s.initSign(keyPair.getPrivate());
         s.update(token);
         return s.sign();
-    }
-
-
-    private void sendPublicKey() {
-        try {
-            if (authPublicKeySent) return;
-            send(A_AUTH, 3, 0, publicKey().getBytes("UTF-8"));
-            authPublicKeySent = true;
-            authSigMode = 0;
-            state = "auth"; message = "已发送 ADB 公钥，请在另一台手机点允许";
-            log("TX AUTH publickey");
-            notifyJs();
-        } catch (Exception e) { fail("ADB 公钥失败：" + e.getMessage()); }
     }
 
 
@@ -319,6 +321,19 @@ public class AdbUsbHost {
         } catch (Exception ignored) {}
         log("RSA key generated");
         return kp;
+    }
+
+    private void sendPublicKey() {
+        try {
+            if (authPublicKeySent) return;
+            send(A_AUTH, 3, 0, publicKey().getBytes("UTF-8"));
+            authPublicKeySent = true;
+            authSigMode = 0;
+            state = "auth";
+            message = "已发送 ADB 公钥，请在另一台手机点允许";
+            log("TX AUTH publickey");
+            notifyJs();
+        } catch (Exception e) { fail("ADB 公钥失败：" + e.getMessage()); }
     }
 
     private String publicKey() {
