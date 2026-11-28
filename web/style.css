@@ -895,3 +895,4 @@ body.replay-mode .room-badge{display:none}
 .protocol-note{padding:8px 18px 14px;font-size:8px;color:#71857a;line-height:1.4}
 .bt-status{padding:6px 8px;border-radius:5px;background:rgba(255,255,255,.03);color:#8fa397;font-size:9px;margin:2px 0}
 #btDevices{width:100%;height:30px;background:#101813;color:#c6d4cc;border:1px solid rgba(255,255,255,.1);border-radius:5px;padding:0 6px;font-size:9px}
+.local-hotspot-info{margin:0 18px 8px;padding:7px 9px;border-radius:6px;border:1px solid rgba(227,193,115,.25);background:rgba(227,193,115,.06);color:#d8c793;font-size:8px;line-height:1.55;white-space:pre-wrap}
