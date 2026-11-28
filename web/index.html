@@ -38,6 +38,8 @@
     <div class="ai-badge" id="aiBadge"><i></i><span>AI 正在思考</span></div>
     <div class="hint-bar" id="hintBar">拖动桌面瞄准 · 右侧球杆下滑击球</div>
     <div class="hand-hint" id="handHint">拖动白球，放到合适的位置</div>
+    <button class="free-ball-btn" id="freeBallBtn" hidden>摆白球</button>
+    <div class="room-badge" id="roomBadge" hidden></div>
 
     <div class="cue-dock" id="cueDock" aria-label="球杆控制">
       <div class="dock-top">
@@ -198,6 +200,10 @@
             <label class="switch"><input type="checkbox" id="setFreeBallLocal"><i></i><em>自由球本地</em></label>
           </div>
         </div>
+        <div class="field-row">
+          <label class="field"><span>沙箱</span><select id="setSandboxEnabled"><option value="1">开启</option><option value="0">关闭</option></select></label>
+          <label class="field"><span>每回合上限</span><select id="setSandboxLimit"><option value="">按难度</option><option value="0">0</option><option value="1">1</option><option value="3">3</option><option value="5">5</option><option value="10">10</option></select></label>
+        </div>
       </section>
 
       <section class="api-section" data-pane="api">
@@ -234,7 +240,7 @@
         <h3>关于</h3>
         <div class="about-row">
           <span>一杆清台</span>
-          <button type="button" id="versionTap" title="连续点击 7 次开启开发者模式">v1.4.24</button>
+          <button type="button" id="versionTap" title="连续点击 7 次开启开发者模式">v1.4.25</button>
           <span id="devState">开发者模式未开启</span>
         </div>
         <button type="button" id="devOpenTerm" class="ghost dev-open" hidden>打开 $shell</button>
