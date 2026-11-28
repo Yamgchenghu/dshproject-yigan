@@ -121,7 +121,7 @@
           <select id="seat0Difficulty" class="seat-diff" aria-label="玩家1难度">
             <option value="easy">休闲</option><option value="normal">标准</option><option value="master">专家</option>
           </select>
-          <select id="seat0Think" class="seat-think" aria-label="玩家1思考强度"></select>
+          <select id="seat0Think" class="seat-think" aria-label="玩家1思考深度（API参数）" title="思考深度（API参数）"></select>
         </div>
         <div class="seat-row">
           <span class="seat-tag">P2</span>
@@ -129,10 +129,10 @@
           <select id="seat1Difficulty" class="seat-diff" aria-label="玩家2难度">
             <option value="easy">休闲</option><option value="normal">标准</option><option value="master">专家</option>
           </select>
-          <select id="seat1Think" class="seat-think" aria-label="玩家2思考强度"></select>
+          <select id="seat1Think" class="seat-think" aria-label="玩家2思考深度（API参数）" title="思考深度（API参数）"></select>
         </div>
       </div>
-      <div class="api-note" id="welcomeApiNote">P1/P2 可分别选玩家、本地算法或 AI 1/2/3…；AI 的难度和思考强度独立。</div>
+      <div class="api-note" id="welcomeApiNote">沙箱次数由难度决定（休闲 0 / 标准 1 / 专家 5）；思考深度作为 API 参数。</div>
     </div>
 
     <div class="welcome-actions">
@@ -228,7 +228,7 @@
         <h3>关于</h3>
         <div class="about-row">
           <span>一杆清台</span>
-          <button type="button" id="versionTap" title="连续点击 7 次开启开发者模式">v1.4.9</button>
+          <button type="button" id="versionTap" title="连续点击 7 次开启开发者模式">v1.4.10</button>
           <span id="devState">开发者模式未开启</span>
         </div>
         <button type="button" id="devOpenTerm" class="ghost dev-open" hidden>打开 $shell</button>

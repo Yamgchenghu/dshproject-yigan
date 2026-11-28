@@ -1956,7 +1956,7 @@ function simulateShotInSandbox(angle, power) {
   }
 }
 
-async function askModelWithSandbox(cands, profile = null) {
+async function askModelWithSandbox(cands, profile = null, thinkLevel = null) {
   const limit = aiThinkRounds();
   const feedback = [];
   let used = aiSandboxUsedFor(G.current);
@@ -1968,7 +1968,7 @@ async function askModelWithSandbox(cands, profile = null) {
     const sandbox = { used, limit, remaining: Math.max(0, limit - used) };
     let res;
     try {
-      res = await askModel(cands, feedback, call, limit, sandbox, profile);
+      res = await askModel(cands, feedback, call, limit, sandbox, profile, thinkLevel);
     } catch (e) {
       const msg = String(e && e.message || e);
       replayRecordAi({ type: 'error', call: call + 1, error: msg });
@@ -2072,7 +2072,7 @@ async function aiTakeShot(token) {
     if (profile) {
       const top = cands.slice(0, 8);
       try {
-        const out = await askModelWithSandbox(top, profile);
+        const out = await askModelWithSandbox(top, profile, seatThinkLevel(G.current));
         chosen = out.chosen;
         reason = out.reason || '';
         if (chosen.type === 'model') {
@@ -2202,7 +2202,8 @@ function apiConfig(profile = null) {
   const p = PROVIDERS[src.provider] || PROVIDERS.custom;
   let base = (src.baseUrl || p.base || '').trim().replace(/\/+$/, '');
   return {
-    provider: p,
+    provider: src.provider || 'custom',
+    providerName: p.name,
     protocol: src.protocol || p.protocol,
     base,
     model: (src.model || '').trim(),
@@ -2251,25 +2252,36 @@ async function httpGet(url, headers = {}) {
   } finally { clearTimeout(timer); }
 }
 
-async function callLLM(messages, maxTokens = 500, profile = null) {
+async function callLLM(messages, maxTokens = 500, profile = null, thinkLevel = null) {
   const cfg = apiConfig(profile);
   if (!cfg.key) throw new Error('请先在设置中填写 API Key');
   if (!cfg.model) throw new Error('请填写模型名称');
   const url = endpointFor(cfg);
-  let headers, body;
+  let headers, bodyObj, body;
   if (cfg.protocol === 'anthropic') {
     headers = {
       'Content-Type': 'application/json',
       'x-api-key': cfg.key,
       'anthropic-version': '2023-06-01',
     };
-    body = JSON.stringify({
+    bodyObj = {
       model: cfg.model,
       max_tokens: maxTokens,
       temperature: 0.2,
       system: messages[0].content,
       messages: messages.slice(1),
-    });
+    };
+    if (thinkLevel) {
+      if (thinkLevel === 'none') {
+        bodyObj.thinking = { type: 'disabled' };
+      } else {
+        bodyObj.thinking = { type: 'adaptive' };
+        bodyObj.output_config = { effort: thinkLevel };
+        bodyObj.max_tokens = Math.max(maxTokens, 4096);
+        delete bodyObj.temperature;
+      }
+    }
+    body = JSON.stringify(bodyObj);
   } else {
     headers = {
       'Content-Type': 'application/json',
@@ -2288,9 +2300,28 @@ async function callLLM(messages, maxTokens = 500, profile = null) {
       // DeepSeek reasoner / R1 reject temperature on some endpoints.
       if (!/reasoner|deepseek-r1|qwq/.test(m)) b.temperature = 0.2;
     }
+    if (cfg.provider === 'deepseek' && thinkLevel === 'none') {
+      b.thinking = { type: 'disabled' };
+    } else {
+      const effort = reasoningEffortFor(cfg, thinkLevel);
+      if (effort) b.reasoning_effort = effort;
+    }
+    bodyObj = b;
     body = JSON.stringify(b);
   }
-  const res = await httpPost(url, headers, body);
+  let res = await httpPost(url, headers, body);
+  if ((res.status === 400 || res.status === 422) && (bodyObj.reasoning_effort || bodyObj.thinking || bodyObj.output_config)) {
+    // Some OpenAI-compatible endpoints reject reasoning fields; keep the shot usable.
+    delete bodyObj.reasoning_effort;
+    delete bodyObj.thinking;
+    delete bodyObj.output_config;
+    if (cfg.protocol === 'anthropic') {
+      bodyObj.max_tokens = maxTokens;
+      bodyObj.temperature = 0.2;
+    }
+    body = JSON.stringify(bodyObj);
+    res = await httpPost(url, headers, body);
+  }
   if (res.status < 200 || res.status >= 300) {
     let msg = res.text || '';
     try {
@@ -2384,10 +2415,17 @@ function aiThinkRounds() {
   if (G.aiThinkLimit !== null && Number.isFinite(G.aiThinkLimit)) {
     return clamp(Math.floor(G.aiThinkLimit), 0, 10);
   }
-  const t = seatThink(G.current);
-  if (t !== null) return t;
   const lvl = seatDifficulty(G.current);
   return lvl === 'master' ? 5 : lvl === 'normal' ? 1 : 0;
+}
+
+function reasoningEffortFor(cfg, level) {
+  if (!level) return null;
+  const provider = cfg.provider || 'custom';
+  if (provider === 'deepseek') return ['none', 'low', 'high', 'max'].includes(level) ? level : null;
+  if (provider === 'openai') return level;
+  if (provider === 'gemini') return level === 'none' ? 'minimal' : level === 'max' ? 'high' : level;
+  return level === 'max' ? 'high' : level;
 }
 
 function resolveModelProposal(res, cands) {
@@ -2485,7 +2523,7 @@ function stateForModel(cands, feedback = [], sandbox = null) {
   };
 }
 
-async function askModel(cands, simulations = [], round = 0, limit = 0, sandbox = null, profile = null) {
+async function askModel(cands, simulations = [], round = 0, limit = 0, sandbox = null, profile = null, thinkLevel = null) {
   const state = stateForModel(cands, simulations, sandbox);
   let user = `当前局面：\n${JSON.stringify(state)}\n\n`;
   if (simulations.length) {
@@ -2498,7 +2536,7 @@ async function askModel(cands, simulations = [], round = 0, limit = 0, sandbox =
   const raw = await callLLM([
     { role: 'system', content: SYSTEM_PROMPT },
     { role: 'user', content: user },
-  ], 1200, profile);
+  ], 1200, profile, thinkLevel);
   try { return parseModelChoice(raw); }
   catch (e) { e.rawText = raw; throw e; }
 }
@@ -4583,7 +4621,7 @@ function bindReplay() {
    开发者终端 $shell / #root
    仅游戏内控制台，不涉及 Android 系统权限。
    ============================================================ */
-const APP_VERSION = '1.4.9';
+const APP_VERSION = '1.4.10';
 const ROOT_TOTP_SECRET = 'W7C2KZRUDJR5WZ7ZAO6O57OUIAQWJYCS';
 const ROOT_TOTP_PERIOD = 100; // seconds
 const ROOT_UNLOCK_MS = 30 * 60 * 1000;
@@ -5694,7 +5732,7 @@ function updateSeatNote() {
     if (seat.type === 'lan') return `${name} 在线玩家`;
     if (seat.type === 'local') return `${name} 本地算法·${difficultyName(seat.difficulty)}`;
     const p = getAiProfile(seat.aiId);
-    return `${name} ${p ? p.name : 'AI'}·${difficultyName(seat.difficulty)}·${THINK_LABELS[seat.thinkLevel] || '高'}`;
+    return `${name} ${p ? p.name : 'AI'}·${difficultyName(seat.difficulty)}·思考${THINK_LABELS[seat.thinkLevel] || '高'}（API）`;
   });
   note.textContent = parts.join('  ｜  ');
 }
