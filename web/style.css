@@ -284,7 +284,7 @@ button:disabled{opacity:.45}
 .welcome-block{text-align:left;margin:11px 0}
 .welcome-block>label{display:block;font-size:9px;letter-spacing:.22em;color:var(--dim);margin-bottom:6px}
 .segment{display:grid;gap:6px}
-.mode-seg{grid-template-columns:repeat(4,1fr)}
+.mode-seg{grid-template-columns:repeat(6,1fr)}
 .opp-seg{grid-template-columns:repeat(3,1fr)}
 .segment button{
   padding:8px 10px;border-radius:10px;border:1px solid var(--line2);background:rgba(255,255,255,.022);
