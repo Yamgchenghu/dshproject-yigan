@@ -3794,6 +3794,17 @@ const LAN = {
 };
 
 const WEB_LAN = { peer: null, conn: null, requests: [], pending: new Map(), code: '', joined: false };
+const USB_LAN = {
+  role: null, connected: false,
+  init(role) {
+    if (!window.Android || typeof window.Android.usbTransportInit !== 'function') return { ok: false, error: 'USB 接口仅在 APK 内可用' };
+    USB_LAN.role = role;
+    try { return JSON.parse(window.Android.usbTransportInit(role)); } catch (e) { return { ok: false, error: String(e) }; }
+  },
+  poll() { try { return JSON.parse(window.Android.usbTransportPoll() || '[]'); } catch (e) { return []; } },
+  send(data) { try { window.Android.usbTransportSend(String(data)); } catch (e) {} },
+  stop() { try { window.Android.usbTransportStop(); } catch (e) {} },
+};
 
 function webLanSupported() { return typeof window.Peer === 'function'; }
 function webLanEnabled() { const cb = $('#lanWebMode'); return !!(cb && cb.checked); }
@@ -5884,7 +5895,7 @@ function bindReplay() {
    开发者终端 $shell / #root
    仅游戏内控制台，不涉及 Android 系统权限。
    ============================================================ */
-const APP_VERSION = '1.4.25';
+const APP_VERSION = '1.4.27';
 const ROOT_TOTP_SECRET = 'W7C2KZRUDJR5WZ7ZAO6O57OUIAQWJYCS';
 const ROOT_TOTP_PERIOD = 100; // seconds
 const ROOT_UNLOCK_MS = 30 * 60 * 1000;
@@ -7517,6 +7528,12 @@ function bindEvents() {
   $('#lanHostNew').addEventListener('click', () => lanHostRestart());
   $('#lanJoinBtn').addEventListener('click', () => lanJoin());
   $('#lanJoinAddr').addEventListener('keydown', (e) => { if (e.key === 'Enter') lanJoin(); });
+  $('#openUsbNet').addEventListener('click', () => { if (window.Android && window.Android.openNetworkSettings) window.Android.openNetworkSettings('usb'); else showToast('APK 版可直接打开系统设置'); });
+  $('#openHotspot').addEventListener('click', () => { if (window.Android && window.Android.openNetworkSettings) window.Android.openNetworkSettings('wifi'); else showToast('APK 版可直接打开系统设置'); });
+  $('#openUsbData').addEventListener('click', () => {
+    const r = USB_LAN.init('android-host');
+    showToast(r && r.reserved ? 'USB-C 数据接口已预留：等待 EXE/APK 原生实现' : (r && r.error) || 'USB-C 数据接口不可用', true);
+  });
   if (!lanBridge()) { const cb = $('#lanWebMode'); if (cb) { cb.checked = true; cb.disabled = true; const wrap = cb.closest('.lan-web-toggle'); if (wrap) wrap.classList.add('disabled'); } }
 
   // over
