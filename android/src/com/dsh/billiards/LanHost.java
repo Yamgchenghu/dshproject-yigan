@@ -10,6 +10,8 @@ import java.io.OutputStream;
 import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.DatagramSocket;
+import java.net.DatagramPacket;
 import java.net.NetworkInterface;
 import java.net.ServerSocket;
 import java.net.Socket;
@@ -41,6 +43,8 @@ public class LanHost {
     private ExecutorService pool;
     private ServerSocket server;
     private Thread acceptThread;
+    private Thread discoveryThread;
+    private DatagramSocket discoverySocket;
     private int port;
 
     static class Request {
@@ -74,6 +78,7 @@ public class LanHost {
             }, "yigan-lan-accept");
             acceptThread.setDaemon(true);
             acceptThread.start();
+            startDiscovery();
 
             JSONObject out = new JSONObject();
             out.put("ok", true);
@@ -123,6 +128,9 @@ public class LanHost {
     public synchronized void stop() {
         running.set(false);
         try { if (server != null) server.close(); } catch (Exception ignored) {}
+        try { if (discoverySocket != null) discoverySocket.close(); } catch (Exception ignored) {}
+        discoverySocket = null;
+        discoveryThread = null;
         server = null;
         for (Request r : waiting.values()) r.future.complete("{\"ok\":false,\"error\":\"server stopped\"}");
         waiting.clear();
@@ -219,6 +227,35 @@ public class LanHost {
         } finally {
             try { socket.close(); } catch (Exception ignored) {}
         }
+    }
+
+    private void startDiscovery() {
+        try {
+            final int httpPort = port;
+            discoverySocket = new DatagramSocket(null);
+            discoverySocket.setReuseAddress(true);
+            discoverySocket.bind(new InetSocketAddress(8767));
+            discoverySocket.setBroadcast(true);
+            discoveryThread = new Thread(() -> {
+                byte[] buf = new byte[256];
+                while (running.get()) {
+                    try {
+                        DatagramPacket p = new DatagramPacket(buf, buf.length);
+                        discoverySocket.receive(p);
+                        String msg = new String(p.getData(), 0, p.getLength(), StandardCharsets.UTF_8);
+                        if (msg.startsWith("YIGAN_DISCOVER")) {
+                            String reply = "{\"service\":\"yigan\",\"port\":" + httpPort + "}";
+                            byte[] out = reply.getBytes(StandardCharsets.UTF_8);
+                            discoverySocket.send(new DatagramPacket(out, out.length, p.getAddress(), p.getPort()));
+                        }
+                    } catch (Exception e) {
+                        if (!running.get()) break;
+                    }
+                }
+            }, "yigan-lan-discovery");
+            discoveryThread.setDaemon(true);
+            discoveryThread.start();
+        } catch (Exception ignored) {}
     }
 
     private static List<String> localIps() {
