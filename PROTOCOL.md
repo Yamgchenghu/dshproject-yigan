@@ -49,3 +49,7 @@ HTTP POST /sync，JSON；主机是权威方。
   - `Android.usbTransportSend(json)`
   - `Android.usbTransportStop()`
   - `Android.usbTransportStatus()`
+
+## 蓝牙 RFCOMM
+
+APK↔APK：主机 `btHostStart`，客户端 `btConnect(address)`。帧与 USB 相同：4 字节长度 + UTF-8 JSON。主机 `btPoll/btReply`，客户端 `btRequest` 回调 `__nativeBtResult`。HTML 不支持蓝牙 Classic。
