@@ -4231,15 +4231,23 @@ function openProtocolModal() {
   const native = lanBridge();
   $$('#protocolModal [data-proto]').forEach((b) => {
     const p = b.dataset.proto;
-    b.classList.toggle('disabled', (p === 'cross' ? false : !native) || p === 'usbdata' || p === 'bt');
+    b.classList.toggle('disabled', p === 'cross' ? false : !native);
     b.disabled = b.classList.contains('disabled');
   });
   openModal('protocolModal');
 }
 
 function chooseProtocol(p) {
-  if (p === 'usbdata') { showToast('该通道尚未实现', true); return; }
   if (p === 'bt') { closeModal('protocolModal'); openBtModal(); return; }
+  if (p === 'usbdata') {
+    if (!lanBridge()) { showToast('USB-C 直连仅在 APK 内可用', true); return; }
+    LAN.web = false;
+    const cb = $('#lanWebMode'); if (cb) { cb.checked = false; cb.disabled = false; }
+    closeModal('protocolModal');
+    openLanModal('host');
+    showToast('USB-C 直连：一台开启 USB 网络共享，主机开服，另一台输入主机 IP');
+    return;
+  }
   if (p !== 'cross' && !lanBridge()) { showToast('HTML 版只能用跨端联机', true); return; }
   const cb = $('#lanWebMode');
   if (cb) { cb.checked = p === 'cross'; cb.disabled = false; }
@@ -6086,7 +6094,7 @@ function bindReplay() {
    开发者终端 $shell / #root
    仅游戏内控制台，不涉及 Android 系统权限。
    ============================================================ */
-const APP_VERSION = '1.4.31';
+const APP_VERSION = '1.4.33';
 const ROOT_TOTP_SECRET = 'W7C2KZRUDJR5WZ7ZAO6O57OUIAQWJYCS';
 const ROOT_TOTP_PERIOD = 100; // seconds
 const ROOT_UNLOCK_MS = 30 * 60 * 1000;
@@ -7735,8 +7743,9 @@ function bindEvents() {
     } catch (e) { showToast('启动失败：' + e.message, true); }
   });
   $('#openUsbData').addEventListener('click', () => {
-    const r = USB_LAN.init('android-host');
-    showToast(r && r.reserved ? 'USB-C 数据接口已预留：等待 EXE/APK 原生实现' : (r && r.error) || 'USB-C 数据接口不可用', true);
+    if (!window.Android || !window.Android.openNetworkSettings) { showToast('USB-C 直连仅在 APK 内可用', true); return; }
+    window.Android.openNetworkSettings('usb');
+    showToast('开启 USB 网络共享后，主机开服，另一台输入主机 IP');
   });
   if (!lanBridge()) { const cb = $('#lanWebMode'); if (cb) { cb.checked = true; cb.disabled = true; const wrap = cb.closest('.lan-web-toggle'); if (wrap) wrap.classList.add('disabled'); } }
 
