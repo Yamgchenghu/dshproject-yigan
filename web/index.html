@@ -240,7 +240,7 @@
         <h3>关于</h3>
         <div class="about-row">
           <span>一杆清台</span>
-          <button type="button" id="versionTap" title="连续点击 7 次开启开发者模式">v1.4.30</button>
+          <button type="button" id="versionTap" title="连续点击 7 次开启开发者模式">v1.4.31</button>
           <span id="devState">开发者模式未开启</span>
         </div>
         <button type="button" id="devOpenTerm" class="ghost dev-open" hidden>打开 $shell</button>
@@ -340,9 +340,11 @@
     <div class="offline-links">
       <button type="button" id="openUsbNet">USB-C 网络共享设置</button>
       <button type="button" id="openHotspot">Wi-Fi 热点设置</button>
+      <button type="button" id="openLocalHotspot">仅局域网热点</button>
       <button type="button" id="openUsbData">USB-C 数据（接口预留）</button>
     </div>
-    <div class="offline-note">无网联机：开启系统 USB 网络共享或 Wi-Fi 热点后，主机开服，另一台输入主机 IP。USB-C 自定义数据/蓝牙/Wi-Fi Direct 走后续原生通道。</div>
+    <div class="offline-note">无网联机：开启仅局域网热点后，把 SSID/密码给另一台连接，主机开服，另一台输入主机 IP。USB-C 自定义数据/蓝牙/Wi-Fi Direct 走后续原生通道。</div>
+    <div class="local-hotspot-info" id="localHotspotInfo" hidden></div>
     <div class="lan-scroll">
       <section data-lan-pane="host">
         <p class="lan-lead">同一 Wi-Fi 下开一个房间，朋友输入地址加入。房主先手。</p>
