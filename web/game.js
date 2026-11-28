@@ -4233,9 +4233,6 @@ function chooseProtocol(p) {
   LAN.web = p === 'cross';
   closeModal('protocolModal');
   openLanModal('host');
-  if (p === 'usbnet' || p === 'hotspot') {
-    showToast(p === 'usbnet' ? '开启系统 USB 网络共享后，主机开服，另一台输入主机 IP' : '开启 Wi-Fi 热点后，主机开服，另一台输入主机 IP');
-  }
 }
 
 function openLanModal(tab) {
@@ -6075,7 +6072,7 @@ function bindReplay() {
    开发者终端 $shell / #root
    仅游戏内控制台，不涉及 Android 系统权限。
    ============================================================ */
-const APP_VERSION = '1.4.29';
+const APP_VERSION = '1.4.30';
 const ROOT_TOTP_SECRET = 'W7C2KZRUDJR5WZ7ZAO6O57OUIAQWJYCS';
 const ROOT_TOTP_PERIOD = 100; // seconds
 const ROOT_UNLOCK_MS = 30 * 60 * 1000;
