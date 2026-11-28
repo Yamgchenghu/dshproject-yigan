@@ -65,7 +65,7 @@ function esc(s) {
 
 /* ---------------- providers ---------------- */
 const PROVIDERS = {
-  deepseek: { name: 'DeepSeek', short: 'DS', protocol: 'openai', base: 'https://api.deepseek.com/v1', models: ['deepseek-v4-flash', 'deepseek-v4-pro', 'deepseek-chat', 'deepseek-reasoner'] },
+  deepseek: { name: 'DeepSeek', short: 'DS', protocol: 'openai', base: 'https://api.deepseek.com/v1', models: ['deepseek-v4.1-flash', 'deepseek-v4-pro', 'deepseek-v4-flash', 'deepseek-chat'] },
   openai: { name: 'OpenAI GPT', short: 'GPT', protocol: 'openai', base: 'https://api.openai.com/v1', models: ['gpt-5.2', 'gpt-5.1', 'gpt-5', 'gpt-5-mini', 'gpt-5-nano', 'o3'] },
   claude: { name: 'Claude', short: 'Claude', protocol: 'anthropic', base: 'https://api.anthropic.com/v1', models: ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-fable-5-2'] },
   gemini: { name: '哈基米 Gemini', short: 'Gemini', protocol: 'openai', base: 'https://generativelanguage.googleapis.com/v1beta/openai', models: ['gemini-3.8-flash', 'gemini-3.1-pro-preview', 'gemini-3.7-flash', 'gemini-2.5-flash'] },
@@ -4583,7 +4583,7 @@ function bindReplay() {
    开发者终端 $shell / #root
    仅游戏内控制台，不涉及 Android 系统权限。
    ============================================================ */
-const APP_VERSION = '1.4.8';
+const APP_VERSION = '1.4.9';
 const ROOT_TOTP_SECRET = 'W7C2KZRUDJR5WZ7ZAO6O57OUIAQWJYCS';
 const ROOT_TOTP_PERIOD = 100; // seconds
 const ROOT_UNLOCK_MS = 30 * 60 * 1000;
