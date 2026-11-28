@@ -3910,6 +3910,19 @@ function webRequest(body) {
 }
 
 
+window.__nativeHotspotResult = function (ok, ssid, pass, error) {
+  const el = $('#localHotspotInfo');
+  if (!el) return;
+  el.hidden = false;
+  if (ok) {
+    el.textContent = `仅局域网热点已开启\nSSID：${ssid}\n密码：${pass}\n连接后回到“开服”，把主机 IP 给另一台`;
+    showToast('本地热点已开启');
+  } else {
+    el.textContent = '热点：' + (error || '启动失败');
+    showToast('本地热点失败：' + (error || ''), true);
+  }
+};
+
 const BT_LAN = {
   role: null, connected: false, requests: [],
   pending: new Map(),
@@ -4751,6 +4764,7 @@ function lanLeave() {
   if (LAN.web) webLanReset();
   if (LAN.bt) btStop();
   LAN.bt = false;
+  try { if (window.Android && window.Android.stopLocalOnlyHotspot) window.Android.stopLocalOnlyHotspot(); } catch (e) {}
   LAN.hostRunning = false;
   LAN.connected = false;
   LAN.role = null;
@@ -6072,7 +6086,7 @@ function bindReplay() {
    开发者终端 $shell / #root
    仅游戏内控制台，不涉及 Android 系统权限。
    ============================================================ */
-const APP_VERSION = '1.4.30';
+const APP_VERSION = '1.4.31';
 const ROOT_TOTP_SECRET = 'W7C2KZRUDJR5WZ7ZAO6O57OUIAQWJYCS';
 const ROOT_TOTP_PERIOD = 100; // seconds
 const ROOT_UNLOCK_MS = 30 * 60 * 1000;
@@ -7712,6 +7726,14 @@ function bindEvents() {
   $('#btRefresh').addEventListener('click', refreshBtDevices);
   $('#btJoinBtn').addEventListener('click', btJoin);
   $('#btSettings').addEventListener('click', () => { try { window.Android.btOpenSettings(); } catch (e) {} });
+  $('#openLocalHotspot').addEventListener('click', () => {
+    if (!window.Android || typeof window.Android.startLocalOnlyHotspot !== 'function') { showToast('仅局域网热点仅在 APK 内可用', true); return; }
+    try {
+      const r = JSON.parse(window.Android.startLocalOnlyHotspot());
+      if (!r.ok) showToast(r.error || '无法启动本地热点', true);
+      else showToast('正在启动仅局域网热点…');
+    } catch (e) { showToast('启动失败：' + e.message, true); }
+  });
   $('#openUsbData').addEventListener('click', () => {
     const r = USB_LAN.init('android-host');
     showToast(r && r.reserved ? 'USB-C 数据接口已预留：等待 EXE/APK 原生实现' : (r && r.error) || 'USB-C 数据接口不可用', true);
