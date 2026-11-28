@@ -3923,6 +3923,20 @@ window.__nativeHotspotResult = function (ok, ssid, pass, error) {
   }
 };
 
+window.__nativeDiscoveryResult = function (ok, ip, port, error) {
+  clearInterval(LAN.discoverTimer);
+  const st = $('#lanDiscoverStatus');
+  if (ok) {
+    if (st) st.textContent = `发现主机 ${ip}:${port}`;
+    $('#lanJoinAddr').value = `${ip}:${port}`;
+    showToast(`发现主机 ${ip}:${port}，正在加入`);
+    lanJoin();
+  } else {
+    if (st) st.textContent = error || '未发现主机';
+    showToast(error || '未发现主机', true);
+  }
+};
+
 const BT_LAN = {
   role: null, connected: false, requests: [],
   pending: new Map(),
@@ -4573,6 +4587,25 @@ async function lanPost(body) {
   try { data = JSON.parse(res.text); } catch (e) { throw new Error('主机返回格式错误'); }
   if (!data.ok && data.error) throw new Error(data.error);
   return data;
+}
+
+function discoverLanHost() {
+  if (!window.Android || typeof window.Android.discoverHost !== 'function') { showToast('自动发现仅在 APK 内可用', true); return; }
+  const st = $('#lanDiscoverStatus');
+  let dots = 0;
+  if (st) st.textContent = '检测中';
+  clearInterval(LAN.discoverTimer);
+  LAN.discoverTimer = setInterval(() => {
+    dots = (dots + 1) % 4;
+    if (st) st.textContent = '检测中' + '.'.repeat(dots);
+  }, 1000);
+  try {
+    const r = JSON.parse(window.Android.discoverHost());
+    if (!r.ok) { clearInterval(LAN.discoverTimer); if (st) st.textContent = r.error || '检测失败'; }
+  } catch (e) {
+    clearInterval(LAN.discoverTimer);
+    if (st) st.textContent = '检测失败：' + e.message;
+  }
 }
 
 async function lanJoin() {
@@ -6094,7 +6127,7 @@ function bindReplay() {
    开发者终端 $shell / #root
    仅游戏内控制台，不涉及 Android 系统权限。
    ============================================================ */
-const APP_VERSION = '1.4.33';
+const APP_VERSION = '1.4.34';
 const ROOT_TOTP_SECRET = 'W7C2KZRUDJR5WZ7ZAO6O57OUIAQWJYCS';
 const ROOT_TOTP_PERIOD = 100; // seconds
 const ROOT_UNLOCK_MS = 30 * 60 * 1000;
@@ -7726,6 +7759,7 @@ function bindEvents() {
   $('#lanWebMode').addEventListener('change', () => { if (!LAN.hostRunning && !LAN.role) { LAN.web = webLanEnabled(); updateLanUI(); } });
   $('#lanLeave').addEventListener('click', () => lanLeave());
   $('#lanHostNew').addEventListener('click', () => lanHostRestart());
+  $('#lanDiscover').addEventListener('click', discoverLanHost);
   $('#lanJoinBtn').addEventListener('click', () => lanJoin());
   $('#lanJoinAddr').addEventListener('keydown', (e) => { if (e.key === 'Enter') lanJoin(); });
   $('#openUsbNet').addEventListener('click', () => { if (window.Android && window.Android.openNetworkSettings) window.Android.openNetworkSettings('usb'); else showToast('APK 版可直接打开系统设置'); });
