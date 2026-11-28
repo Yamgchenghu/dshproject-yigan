@@ -24,6 +24,7 @@ import java.io.OutputStream;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.math.BigInteger;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.security.KeyFactory;
@@ -321,18 +322,47 @@ public class AdbUsbHost {
     private String publicKey() {
         try {
             RSAPublicKey pub = (RSAPublicKey) keyPair.getPublic();
-            byte[] n = trim(pub.getModulus().toByteArray());
-            byte[] e = trim(pub.getPublicExponent().toByteArray());
-            ByteBuffer b = ByteBuffer.allocate(4 + n.length + 4 + e.length).order(ByteOrder.LITTLE_ENDIAN);
-            b.putInt(n.length); b.put(n); b.putInt(e.length); b.put(e);
+            BigInteger n = pub.getModulus();
+            BigInteger e = pub.getPublicExponent();
+            int words = n.bitLength() / 32;
+            if (words <= 0 || words > 64) return "";
+            int size = words * 4;
+            byte[] nLe = leFixed(n, size);
+            byte[] n0Le = java.util.Arrays.copyOf(nLe, Math.min(4, nLe.length));
+            BigInteger n0 = new BigInteger(1, reverse(n0Le));
+            BigInteger mod32 = BigInteger.ONE.shiftLeft(32);
+            BigInteger inv = n0.modInverse(mod32);
+            BigInteger n0inv = mod32.subtract(inv).mod(mod32);
+            BigInteger r = BigInteger.ONE.shiftLeft(size * 8);
+            byte[] rrLe = leFixed(r.multiply(r).mod(n), size);
+            ByteBuffer b = ByteBuffer.allocate(8 + size * 2 + 4).order(ByteOrder.LITTLE_ENDIAN);
+            b.putInt(words);
+            b.putInt(n0inv.intValue());
+            b.put(nLe);
+            b.put(rrLe);
+            b.putInt(e.intValue());
             return Base64.encodeToString(b.array(), Base64.NO_WRAP) + " yigan@android";
-        } catch (Exception e) { return ""; }
+        } catch (Exception ex) {
+            log("publicKey exception " + ex);
+            return "";
+        }
     }
 
-    private static byte[] trim(byte[] b) {
-        int i = 0; while (i < b.length - 1 && b[i] == 0) i++;
-        byte[] r = new byte[b.length - i]; System.arraycopy(b, i, r, 0, r.length); return r;
+    private static byte[] leFixed(BigInteger value, int size) {
+        byte[] be = value.toByteArray();
+        int off = (be.length > 1 && be[0] == 0) ? 1 : 0;
+        byte[] out = new byte[size];
+        for (int i = 0; i < size && off + i < be.length; i++) out[i] = be[be.length - 1 - i];
+        return out;
     }
+
+    private static byte[] reverse(byte[] b) {
+        byte[] r = new byte[b.length];
+        for (int i = 0; i < b.length; i++) r[i] = b[b.length - 1 - i];
+        return r;
+    }
+
+
 
     private void startProxy() {
         if (proxy != null) return;
