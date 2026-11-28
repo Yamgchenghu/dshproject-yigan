@@ -71,6 +71,7 @@ public class MainActivity extends Activity {
     private final ConcurrentLinkedQueue<String> btInbox = new ConcurrentLinkedQueue<>();
     private int btSeq = 0;
     private WifiManager.LocalOnlyHotspotReservation localOnlyHotspot;
+    private AdbUsbHost adbUsbHost;
     private static final int REQ_FILE_SAVE = 7101;
     private static final int REQ_FILE_OPEN = 7102;
     private int filePickMode = 0;
@@ -319,6 +320,14 @@ public class MainActivity extends Activity {
         } catch (Exception ignored) {}
     }
 
+    public void postAdbStatus(String json) {
+        if (web == null) return;
+        try {
+            final String js = "window.__nativeAdbStatus&&window.__nativeAdbStatus(" + JSONObject.quote(json == null ? "{}" : json) + ")";
+            web.post(() -> web.evaluateJavascript(js, null));
+        } catch (Exception ignored) {}
+    }
+
     private void btStatusCallback(boolean connected, String error) {
         if (web == null) return;
         try {
@@ -389,6 +398,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         stopLocalOnlyHotspotInternal();
+        if (adbUsbHost != null) adbUsbHost.stop();
         if (lanHost != null) { lanHost.stop(); lanHost = null; }
         io.shutdownNow();
         if (web != null) {
@@ -540,6 +550,7 @@ public class MainActivity extends Activity {
                 try {
                     WifiManager wm = (WifiManager) getApplicationContext().getSystemService(WIFI_SERVICE);
                     stopLocalOnlyHotspotInternal();
+        if (adbUsbHost != null) adbUsbHost.stop();
                     wm.startLocalOnlyHotspot(new WifiManager.LocalOnlyHotspotCallback() {
                         @Override
                         public void onStarted(WifiManager.LocalOnlyHotspotReservation reservation) {
@@ -613,6 +624,15 @@ public class MainActivity extends Activity {
             });
             return "{\"ok\":true,\"searching\":true}";
         }
+
+        @JavascriptInterface
+        public String adbUsbStart() { try { return adbUsbHost == null ? "{\"ok\":false,\"error\":\"ADB 未初始化\"}" : adbUsbHost.start(); } catch (Exception e) { return "{\"ok\":false,\"error\":" + JSONObject.quote(e.getMessage()) + "}"; } }
+
+        @JavascriptInterface
+        public String adbUsbStatus() { try { return adbUsbHost == null ? "{}" : adbUsbHost.status(); } catch (Exception e) { return "{}"; } }
+
+        @JavascriptInterface
+        public void adbUsbStop() { try { if (adbUsbHost != null) adbUsbHost.stop(); } catch (Exception ignored) {} }
 
         @JavascriptInterface
         public String btStatus() {
