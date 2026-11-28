@@ -4303,7 +4303,7 @@ function refreshBtDevices() {
   let list = [];
   try { list = JSON.parse(window.Android.btBonded ? window.Android.btBonded() : '[]'); } catch (e) {}
   sel.innerHTML = list.map((d) => `<option value="${esc(d.address)}">${esc(d.name)} · ${esc(d.address)}</option>`).join('');
-  if (!list.length) sel.innerHTML = '<option value="">没有已配对设备，请先去系统蓝牙配对</option>';
+  if (!list.length) sel.innerHTML = '<option value="">没有已配对手机，请先在系统蓝牙里配对另一台手机（不是手表）</option>';
 }
 
 async function btHostStart() {
@@ -4343,7 +4343,7 @@ async function btFinishJoin() {
   try {
     const name = ($('#lanJoinName').value || '蓝牙玩家').trim().slice(0, 12) || '蓝牙玩家';
     const res = await lanPost({ join: true, name, appVersion: APP_VERSION, netVersion: LAN_NET_VERSION });
-    if (!res.state) throw new Error('房主没有返回对局');
+    if (!res.state) throw new Error('房主没有返回对局：' + JSON.stringify(res).slice(0, 220));
     hideWelcome();
     closeAllModals();
     paused = false;
@@ -4362,7 +4362,7 @@ async function btFinishJoin() {
     showToast('已通过蓝牙加入');
     if (res.versionMismatch) showVersionWarning({ hostVersion: res.hostVersion, clientVersion: res.clientVersion || APP_VERSION, hostNetVersion: res.hostNetVersion, clientNetVersion: res.clientNetVersion });
   } catch (e) {
-    showToast('蓝牙加入失败：' + (e && e.message ? e.message : e), true);
+    showToast('蓝牙连接失败：确认对方已点“作为房主”，并选的是另一台手机；' + (e && e.message ? e.message : e), true);
   } finally {
     BT_LAN.joining = false;
   }
@@ -4371,7 +4371,7 @@ async function btFinishJoin() {
 async function btJoin() {
   if (!btBridge()) return;
   const address = $('#btDevices').value;
-  if (!address) { showToast('先选择已配对设备', true); return; }
+  if (!address) { showToast('先选择已配对的另一台手机，不是手表/耳机', true); return; }
   BT_LAN.role = 'guest';
   LAN.bt = true;
   LAN.hostUrl = 'bt://';
@@ -4514,7 +4514,11 @@ function lanPollHost() {
   if (!Array.isArray(requests)) return;
   for (const req of requests) {
     let body = {};
-    try { body = JSON.parse(req.body || '{}'); } catch (e) { /* ignore */ }
+    if (req && typeof req.body === 'string') {
+      try { body = JSON.parse(req.body || '{}'); } catch (e) { body = {}; }
+    } else if (req && req.body && typeof req.body === 'object') {
+      body = req.body;
+    }
     let response;
     try { response = lanHandleHostRequest(body); }
     catch (e) { response = { ok: false, error: e && e.message ? e.message : 'host error' }; }
@@ -4844,7 +4848,7 @@ async function lanJoin() {
       LAN.port = parseInt(address.split(':').pop(), 10) || 8765;
     }
     const res = await lanPost({ join: true, name, appVersion: APP_VERSION, netVersion: LAN_NET_VERSION });
-    if (!res.state) throw new Error('房主没有返回对局');
+    if (!res.state) throw new Error('房主没有返回对局：' + JSON.stringify(res).slice(0, 220));
     hideWelcome();
     closeAllModals();
     paused = false;
@@ -6340,7 +6344,7 @@ function bindReplay() {
    开发者终端 $shell / #root
    仅游戏内控制台，不涉及 Android 系统权限。
    ============================================================ */
-const APP_VERSION = '1.4.38';
+const APP_VERSION = '1.4.40';
 const ROOT_TOTP_SECRET = 'W7C2KZRUDJR5WZ7ZAO6O57OUIAQWJYCS';
 const ROOT_TOTP_PERIOD = 100; // seconds
 const ROOT_UNLOCK_MS = 30 * 60 * 1000;
