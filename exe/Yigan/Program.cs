@@ -7,7 +7,7 @@ public static class Program
     public const string AppVersion = "1.4.51";
 
     /// <summary>EXE 完整版本号：{APK 版本}.{EXE 修改次数}，用于窗口标题、关于页与安装包文件名。</summary>
-    public const string ExeVersion = "1.4.51.1";
+    public const string ExeVersion = "1.4.51.2";
 
     /// <summary>联机协议版本，必须与 APK 保持一致。</summary>
     public const string NetVersion = "yigan-lan-3";

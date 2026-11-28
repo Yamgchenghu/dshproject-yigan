@@ -3,13 +3,13 @@
 基于上游 APK 版（`main` 分支）同一套 `web/` 前端，用 **.NET 8 + WPF + WebView2** 打包成
 单文件 Windows 桌面程序。游戏逻辑、物理、AI、联机协议全部与 APK 版共用，不另写一份。
 
-当前版本：**1.4.51.1**（= 上游 `1.4.51` + 第 1 次 EXE 修改）
+当前版本：**1.4.51.2**（= 上游 `1.4.51` + 第 1 次 EXE 修改）
 
 ---
 
 ## 一、下载与运行
 
-1. 到 Releases 下载 `YiganQingtai-1.4.51.1-win-x64.exe`。
+1. 到 Releases 下载 `YiganQingtai-1.4.51.2-win-x64.exe`。
 2. 双击即可运行，**无需安装**，也无需单独装 .NET 运行时（已自包含）。
 3. 需要 **WebView2 Runtime**。Win10/11 一般已内置；若提示缺失，装一次
    [Evergreen Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) 即可。
@@ -160,4 +160,4 @@ Windows 防火墙首次会弹窗，要允许「专用网络」；确认两台在
 在手机上开「USB 网络共享」，而不是只插线；插好后 PC 会多出一个网卡，重新打开面板即可看到。
 
 **版本号怎么看**
-设置 → 关于 → 版本号，EXE 版显示 `v1.4.51.1`（APK 是 `v1.4.51`）。
+设置 → 关于 → 版本号，EXE 版显示 `v1.4.51.2`（APK 是 `v1.4.51`）。

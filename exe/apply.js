@@ -77,6 +77,18 @@ if (adbStartIdx < 0) {
 }
 
 
+/* ---------- 2c. 恢复上游 1.4.36 误删的 PeerJS 跨端联机实现 ----------
+   1.4.36 移除 USB 裸数据接口时，把同处的 webHostStart / webGuestConnect /
+   webRequest / webLanReset / webRoomCode / webLanSupported 一起删了，
+   但调用点（跨端开服、配对码加入、lanLeave）全都还在，
+   导致配对码通道整体不可用。这里补回缺失的定义。 */
+if (!game.includes('function webGuestConnect(')) {
+  const peerSrc = snippet('peerjs.js').replace(/[\r\n]+$/, '');
+  const anchor = 'function lanBridge() {';
+  if (!game.includes(anchor)) throw new Error('未找到 lanBridge 锚点，无法恢复 PeerJS');
+  game = game.replace(anchor, peerSrc + '\r\n\r\n' + anchor);
+}
+
 /* ---------- 3. 联机面板刷新 ---------- */
 game = replaceFunction(game, 'function updateLanUI() {', snippet('updateLanUI.js'));
 

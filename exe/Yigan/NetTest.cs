@@ -138,6 +138,39 @@ public static class NetTest
         try { seenList = await responder; } catch { }
         Check("host.sawJoin", seenList != null && seenList.Exists(s => s.StartsWith("join:APK")), seenList == null ? "none" : string.Join(",", seenList));
 
+        // UDP 自动发现：模拟安卓端的 YIGAN_DISCOVER 广播，主机必须回 {"service":"yigan","port":N}
+        // 这是「手机开服/电脑开服能否互相自动发现」的关键链路，必须真发包验证。
+        try
+        {
+            using var udp = new System.Net.Sockets.UdpClient();
+            udp.EnableBroadcast = true;
+            udp.Client.ReceiveTimeout = 4000;
+            var probe = System.Text.Encoding.UTF8.GetBytes(LanHost.DiscoveryProbe);
+            var target = new System.Net.IPEndPoint(System.Net.IPAddress.Loopback, LanHost.DiscoveryPort);
+            udp.Send(probe, probe.Length, target);
+            var from = new System.Net.IPEndPoint(System.Net.IPAddress.Any, 0);
+            var replyBytes = udp.Receive(ref from);
+            string reply = System.Text.Encoding.UTF8.GetString(replyBytes);
+            bool okReply = reply.Contains("\"service\":\"yigan\"") && reply.Contains("\"port\":" + port);
+            Check("discovery.reply", okReply, reply + " from " + from);
+        }
+        catch (Exception e) { Check("discovery.reply", false, e.Message); }
+
+        // 客户端自动发现：走真实的 Discovery.Start（含定向子网广播），验证 EXE 能发现主机。
+        // 这条覆盖「手机开服 → 电脑自动发现」里 EXE 探测侧的链路。
+        try
+        {
+            var found = new System.Threading.Tasks.TaskCompletionSource<(bool ok, string ip, int port, string err)>();
+            string discJson = Discovery.Start((ok, ip, p, err) => found.TrySetResult((ok, ip, p, err)));
+            using (var sd = System.Text.Json.JsonDocument.Parse(discJson))
+            {
+                Check("discovery.start", sd.RootElement.TryGetProperty("ok", out var so) && so.GetBoolean(), discJson);
+            }
+            var r = await found.Task.WaitAsync(TimeSpan.FromSeconds(20));
+            Check("discovery.found", r.ok && r.port == port, $"ok={r.ok} ip={r.ip} port={r.port} err={r.err}");
+        }
+        catch (Exception e) { Check("discovery.found", false, e.Message); }
+
         host.Stop();
         Check("host.stop", !host.Running, "running=" + host.Running);
         return Finish(sb, pass, fail);

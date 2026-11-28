@@ -137,7 +137,7 @@ EXE 把 C# 的 `Bridge` 暴露成与 APK 同名的 `window.Android`，因此 `we
 ## 五、版本号约定
 
 - APK：`APP_VERSION`，如 `1.4.51`
-- EXE：`{APK 版本}.{EXE 修改次数}`，如 `1.4.51.1`
+- EXE：`{APK 版本}.{EXE 修改次数}`，如 `1.4.51.2`
 - 联机校验只看 `netVersion`（`yigan-lan-3`），不看 `appVersion`，所以 EXE 的小版本升级不会破坏与 APK 的互通
 
 ### 版本号上报规则
@@ -148,7 +148,7 @@ EXE 把 C# 的 `Bridge` 暴露成与 APK 同名的 `window.Android`，因此 `we
 |---|---|---|
 | join 请求 | `appVersion` | `APP_VERSION`（APK 版号，如 `1.4.51`） |
 | `GET /ping` | `version` | `APP_VERSION`（APK 版号） |
-| `GET /ping` | `exeVersion` | EXE 构建号（如 `1.4.51.1`，仅诊断用） |
+| `GET /ping` | `exeVersion` | EXE 构建号（如 `1.4.51.2`，仅诊断用） |
 | 关于页 / 窗口标题 / 安装包名 | — | EXE 构建号 |
 
 这样 EXE 与同版 APK 联机时不会触发「版本不一致」提示，EXE 侧的修改次数也不影响对端判断。
