@@ -4136,7 +4136,7 @@ async function btFinishJoin() {
   try {
     const name = ($('#lanJoinName').value || '蓝牙玩家').trim().slice(0, 12) || '蓝牙玩家';
     const res = await lanPost({ join: true, name, appVersion: APP_VERSION, netVersion: LAN_NET_VERSION });
-    if (!res.state) throw new Error('房主没有返回对局');
+    if (!res.state) throw new Error('房主没有返回对局：' + JSON.stringify(res).slice(0, 220));
     hideWelcome();
     closeAllModals();
     paused = false;
@@ -4278,7 +4278,11 @@ function lanPollHost() {
   if (!Array.isArray(requests)) return;
   for (const req of requests) {
     let body = {};
-    try { body = JSON.parse(req.body || '{}'); } catch (e) { /* ignore */ }
+    if (req && typeof req.body === 'string') {
+      try { body = JSON.parse(req.body || '{}'); } catch (e) { body = {}; }
+    } else if (req && req.body && typeof req.body === 'object') {
+      body = req.body;
+    }
     let response;
     try { response = lanHandleHostRequest(body); }
     catch (e) { response = { ok: false, error: e && e.message ? e.message : 'host error' }; }
@@ -4608,7 +4612,7 @@ async function lanJoin() {
       LAN.port = parseInt(address.split(':').pop(), 10) || 8765;
     }
     const res = await lanPost({ join: true, name, appVersion: APP_VERSION, netVersion: LAN_NET_VERSION });
-    if (!res.state) throw new Error('房主没有返回对局');
+    if (!res.state) throw new Error('房主没有返回对局：' + JSON.stringify(res).slice(0, 220));
     hideWelcome();
     closeAllModals();
     paused = false;
@@ -6104,7 +6108,7 @@ function bindReplay() {
    开发者终端 $shell / #root
    仅游戏内控制台，不涉及 Android 系统权限。
    ============================================================ */
-const APP_VERSION = '1.4.39';
+const APP_VERSION = '1.4.40';
 const ROOT_TOTP_SECRET = 'W7C2KZRUDJR5WZ7ZAO6O57OUIAQWJYCS';
 const ROOT_TOTP_PERIOD = 100; // seconds
 const ROOT_UNLOCK_MS = 30 * 60 * 1000;
