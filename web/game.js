@@ -2798,7 +2798,7 @@ try 是布尔值：try=false 直接执行；try=true 请求引擎在沙箱里推
 沙箱次数用完后，引擎会返回 limitReached 提示；此时必须给最终杆 try=false。
 power 是力度，范围 0.18~1；也可以返回 powerPct（18~100）。
 如果返回 angle，必须保证第一颗碰到的是规则允许的目标球；引擎会校验。
-你会收到沙箱推演结果（simulations），里面包含第一碰、进球、白球落袋、犯规、下一回合、分数和球位；请据此修正下一杆。
+你会收到本杆全部沙箱推演历史（sandboxHistory），每条包含第一碰、进球、白球落袋、犯规、下一回合、分数和球位；必须综合全部历史修正下一杆，而不是只看最近一次。
 如果候选里有开球或解球，按它的建议力度执行。
 自由球（freeBall=true）时，候选里的 cueX/cueY 是该杆对应的白球位置；返回候选 id 时引擎会把白球放到该位置。优先返回 id，不要返回坐标，也不要要求再次移动白球；如果直接给 angle，则按当前 cue 位置执行。`;
 
@@ -2844,8 +2844,8 @@ function shortBallType(type) {
 
 function compactFeedback(entry) {
   if (!entry) return null;
-  if (entry.limitReached) return { limitReached: true, message: entry.message };
-  if (entry.error) return { error: entry.error, mustJson: !!entry.mustJson };
+  if (entry.limitReached) return { limitReached: true, message: entry.message, sandbox: entry.sandbox || null };
+  if (entry.error) return { error: entry.error, mustJson: !!entry.mustJson, sandbox: entry.sandbox || null };
   const sim = entry.simulation;
   if (!sim) return null;
   return {
@@ -2861,6 +2861,7 @@ function compactFeedback(entry) {
     scores: sim.scores,
     balls: (sim.balls || []).filter((b) => b.active && b.id !== 0).map((b) => [b.id, b.num, b.x, b.y]),
     log: (sim.log || []).slice(-3),
+    sandbox: entry.sandbox || null,
   };
 }
 
@@ -2923,6 +2924,7 @@ function stateForModel(cands, feedback = [], sandbox = null, apiFailureLog = [])
       c.cue ? Math.round(c.cue.y) : null,
     ]),
     sandbox,
+    sandboxHistory: feedback.map(compactFeedback).filter(Boolean),
     lastFeedback: compactFeedback(last),
   };
 }
@@ -2931,7 +2933,7 @@ async function askModel(cands, simulations = [], round = 0, limit = 0, sandbox =
   const state = stateForModel(cands, simulations, sandbox, apiFailureLog);
   let user = `当前局面：\n${JSON.stringify(state)}\n\n`;
   if (simulations.length) {
-    user += `上一次反馈在 lastFeedback（沙箱结果或 limitReached）；只根据最近一次结果修正。\n`;
+    user += `本杆已有 ${simulations.length} 次反馈，全部按时间顺序放在 sandboxHistory（沙箱结果、错误或 limitReached）；必须综合全部历史修正，不能只看最近一次。lastFeedback 只是最后一条的快捷引用。\n`;
   }
   const lastFb = simulations.length ? simulations[simulations.length - 1] : null;
   if (lastFb && lastFb.mustJson) user += '上一次回复不是合法 JSON。这次必须只输出一个 JSON 对象，第一个字符必须是 {，最后一个字符是 }，不要解释。\n';
@@ -5718,7 +5720,7 @@ function bindReplay() {
    开发者终端 $shell / #root
    仅游戏内控制台，不涉及 Android 系统权限。
    ============================================================ */
-const APP_VERSION = '1.4.23';
+const APP_VERSION = '1.4.24';
 const ROOT_TOTP_SECRET = 'W7C2KZRUDJR5WZ7ZAO6O57OUIAQWJYCS';
 const ROOT_TOTP_PERIOD = 100; // seconds
 const ROOT_UNLOCK_MS = 30 * 60 * 1000;
