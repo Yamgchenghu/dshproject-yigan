@@ -128,10 +128,10 @@ function loadSettings() {
   if (!s.aiProfiles.some((p) => p.id === s.activeAiId)) s.activeAiId = s.aiProfiles[0].id;
   if (!Array.isArray(s.seats) || s.seats.length !== 2) {
     const diff = s.difficulty || 'normal';
-    if (s.opponent === 'human') s.seats = [{ type: 'human', difficulty: diff, think: null }, { type: 'human', difficulty: diff, think: null }];
-    else if (s.opponent === 'api') s.seats = [{ type: 'human', difficulty: diff, think: null }, { type: 'ai', aiId: s.activeAiId, difficulty: diff, think: null }];
-    else if (s.opponent === 'lan') s.seats = [{ type: 'human', difficulty: diff, think: null }, { type: 'lan', difficulty: diff, think: null }];
-    else s.seats = [{ type: 'human', difficulty: diff, think: null }, { type: 'local', difficulty: diff, think: null }];
+    if (s.opponent === 'human') s.seats = [{ type: 'human', difficulty: diff, thinkLevel: 'none' }, { type: 'human', difficulty: diff, thinkLevel: 'none' }];
+    else if (s.opponent === 'api') s.seats = [{ type: 'human', difficulty: diff, thinkLevel: 'none' }, { type: 'ai', aiId: s.activeAiId, difficulty: diff, thinkLevel: 'high' }];
+    else if (s.opponent === 'lan') s.seats = [{ type: 'human', difficulty: diff, thinkLevel: 'none' }, { type: 'lan', difficulty: diff, thinkLevel: 'none' }];
+    else s.seats = [{ type: 'human', difficulty: diff, thinkLevel: 'none' }, { type: 'local', difficulty: diff, thinkLevel: 'none' }];
   }
   s.seats = s.seats.slice(0, 2).map((seat, i) => {
     if (!seat || typeof seat !== 'object') seat = {};
@@ -141,7 +141,7 @@ function loadSettings() {
       type: seat.type === 'lan' ? 'human' : type,
       aiId: seat.aiId && s.aiProfiles.some((p) => p.id === seat.aiId) ? seat.aiId : s.activeAiId,
       difficulty: ['easy', 'normal', 'master'].includes(seat.difficulty) ? seat.difficulty : s.difficulty,
-      think: Number.isFinite(Number(seat.think)) ? clamp(Number(seat.think), 0, 10) : null,
+      thinkLevel: ['none', 'low', 'high', 'max'].includes(seat.thinkLevel) ? seat.thinkLevel : (seat.think !== null && seat.think !== undefined && seat.think !== '' && Number.isFinite(Number(seat.think)) ? (Number(seat.think) <= 0 ? 'none' : Number(seat.think) <= 1 ? 'low' : Number(seat.think) <= 3 ? 'high' : 'max') : (type === 'ai' ? 'high' : 'none')),
     };
   });
   return s;
@@ -235,11 +235,22 @@ function seatDifficulty(player = G.current) {
   return (seat && seat.difficulty) || (G && G.aiLevel && G.aiLevel[player]) || (G && G.difficulty) || 'normal';
 }
 
-function seatThink(player = G.current) {
+const THINK_LEVELS = { none: 0, low: 1, high: 3, max: 5 };
+const THINK_LABELS = { none: '不思考', low: '低', high: '高', max: '最高' };
+
+function seatThinkLevel(player = G.current) {
   const seat = G && G.seats ? G.seats[player] : null;
-  if (!seat || seat.type !== 'ai') return null;
-  if (seat.think === null || seat.think === undefined || seat.think === '') return null;
-  return Number.isFinite(Number(seat.think)) ? clamp(Number(seat.think), 0, 10) : null;
+  if (!seat || seat.type !== 'ai') return 'none';
+  const level = String(seat.thinkLevel || '').toLowerCase();
+  if (THINK_LEVELS[level] !== undefined) return level;
+  const n = Number(seat.think);
+  if (Number.isFinite(n)) return n <= 0 ? 'none' : n <= 1 ? 'low' : n <= 3 ? 'high' : 'max';
+  return 'high';
+}
+
+function seatThink(player = G.current) {
+  if (!G || !G.seats || !G.seats[player] || G.seats[player].type !== 'ai') return null;
+  return THINK_LEVELS[seatThinkLevel(player)] ?? 0;
 }
 
 function aiSandboxUsedFor(player = G.current) {
@@ -444,10 +455,10 @@ function rackSnooker(R) {
 function legacySeats(opponent) {
   const diff = S.difficulty || 'normal';
   const aiId = (S.aiProfiles && S.aiProfiles[0] && S.aiProfiles[0].id) || 'ai1';
-  if (opponent === 'human') return [{ type: 'human', difficulty: diff, think: null }, { type: 'human', difficulty: diff, think: null }];
-  if (opponent === 'api') return [{ type: 'human', difficulty: diff, think: null }, { type: 'ai', aiId, difficulty: diff, think: null }];
-  if (opponent === 'lan') return [{ type: 'human', difficulty: diff, think: null }, { type: 'lan', difficulty: diff, think: null }];
-  return [{ type: 'human', difficulty: diff, think: null }, { type: 'local', difficulty: diff, think: null }];
+  if (opponent === 'human') return [{ type: 'human', difficulty: diff, thinkLevel: 'none' }, { type: 'human', difficulty: diff, thinkLevel: 'none' }];
+  if (opponent === 'api') return [{ type: 'human', difficulty: diff, thinkLevel: 'none' }, { type: 'ai', aiId, difficulty: diff, thinkLevel: 'high' }];
+  if (opponent === 'lan') return [{ type: 'human', difficulty: diff, thinkLevel: 'none' }, { type: 'lan', difficulty: diff, thinkLevel: 'none' }];
+  return [{ type: 'human', difficulty: diff, thinkLevel: 'none' }, { type: 'local', difficulty: diff, thinkLevel: 'none' }];
 }
 
 function seatsOpponent(seats) {
@@ -3692,7 +3703,7 @@ function applyLanState(snap) {
   G.mode = snap.mode || G.mode;
   G.R = snap.R || G.R;
   G.opponent = 'lan';
-  G.seats = snap.seats ? snap.seats.map((s) => ({ ...s })) : [{ type: 'human', difficulty: 'normal', think: null }, { type: 'lan', difficulty: 'normal', think: null }];
+  G.seats = snap.seats ? snap.seats.map((s) => ({ ...s })) : [{ type: 'human', difficulty: 'normal', thinkLevel: 'none' }, { type: 'lan', difficulty: 'normal', thinkLevel: 'none' }];
   if (G.seats[1]) G.seats[1].type = 'lan';
   G.balls = (snap.balls || []).map((b) => ({ ...b, vx: 0, vy: 0 }));
   G.balls.rackApexId = G.balls[0] ? G.balls[0].id : undefined;
@@ -4572,7 +4583,7 @@ function bindReplay() {
    开发者终端 $shell / #root
    仅游戏内控制台，不涉及 Android 系统权限。
    ============================================================ */
-const APP_VERSION = '1.4.7';
+const APP_VERSION = '1.4.8';
 const ROOT_TOTP_SECRET = 'W7C2KZRUDJR5WZ7ZAO6O57OUIAQWJYCS';
 const ROOT_TOTP_PERIOD = 100; // seconds
 const ROOT_UNLOCK_MS = 30 * 60 * 1000;
@@ -5075,11 +5086,12 @@ function runTerminalCommand(raw) {
       termLine(`玩家 ${p} AI 等级 ${lvl}`, 'ok');
       return;
     } else if (action === 'think') {
-      const n = Number(value);
-      if (!Number.isFinite(n) || n < 0 || n > 10) { termLine('用法：player <0|1> think 0-10', 'err'); return; }
-      if (G.seats && G.seats[p]) G.seats[p].think = Math.floor(n);
+      const lvl = value.toLowerCase();
+      if (THINK_LEVELS[lvl] === undefined) { termLine('用法：player <0|1> think none|low|high|max', 'err'); return; }
+      if (G.seats && G.seats[p]) G.seats[p].thinkLevel = lvl;
+      if (G.aiLevel) G.aiLevel[p] = seatDifficulty(p);
       updateHUD();
-      termLine(`玩家 ${p} 思考强度 ${Math.floor(n)}`, 'ok');
+      termLine(`玩家 ${p} 思考等级 ${THINK_LABELS[lvl]}`, 'ok');
       return;
     } else if (action !== 'show') {
       termLine('用法：player <0|1> name|score|group|ai|level|show', 'err'); return;
@@ -5619,7 +5631,7 @@ function valueToSeat(value, old) {
 }
 
 function seatThinkOptions() {
-  return `<option value="">自动</option>` + Array.from({ length: 6 }, (_, i) => `<option value="${i}">思考${i}</option>`).join('');
+  return ['none', 'low', 'high', 'max'].map((v) => `<option value="${v}">${THINK_LABELS[v]}</option>`).join('');
 }
 
 function renderSeatSelectors() {
@@ -5660,10 +5672,10 @@ function readSeatsFromUI() {
     const diffEl = $('#seat' + i + 'Difficulty');
     const thinkEl = $('#seat' + i + 'Think');
     if (!typeEl) { out.push(S.seats[i]); continue; }
-    const old = S.seats[i] || { type: 'human', difficulty: 'normal', think: null };
+    const old = S.seats[i] || { type: 'human', difficulty: 'normal', thinkLevel: 'none' };
     let seat = valueToSeat(typeEl.value, old);
     seat.difficulty = diffEl ? diffEl.value : (seat.difficulty || 'normal');
-    seat.think = thinkEl && thinkEl.value !== '' ? clamp(Number(thinkEl.value), 0, 10) : null;
+    seat.thinkLevel = thinkEl ? thinkEl.value : (seat.type === 'ai' ? 'high' : 'none');
     out.push(seat);
   }
   if (out[1] && out[1].type === 'lan' && out[0].type !== 'human') {
@@ -5682,7 +5694,7 @@ function updateSeatNote() {
     if (seat.type === 'lan') return `${name} 在线玩家`;
     if (seat.type === 'local') return `${name} 本地算法·${difficultyName(seat.difficulty)}`;
     const p = getAiProfile(seat.aiId);
-    return `${name} ${p ? p.name : 'AI'}·${difficultyName(seat.difficulty)}·${seat.think == null ? '思考自动' : '思考' + seat.think}`;
+    return `${name} ${p ? p.name : 'AI'}·${difficultyName(seat.difficulty)}·${THINK_LABELS[seat.thinkLevel] || '高'}`;
   });
   note.textContent = parts.join('  ｜  ');
 }
@@ -5972,7 +5984,7 @@ async function saveSettingsAndStart() {
   S.sound = $('#setSound').checked;
   const opp = $('#setOpponent').value;
   if (opp === 'lan') {
-    S.seats = [{ type: 'human', difficulty: S.difficulty, think: null }, { type: 'human', difficulty: S.difficulty, think: null }];
+    S.seats = [{ type: 'human', difficulty: S.difficulty, thinkLevel: 'none' }, { type: 'human', difficulty: S.difficulty, thinkLevel: 'none' }];
     S.opponent = 'lan';
     saveSettings();
     updateWelcome();
