@@ -4065,6 +4065,31 @@ function updateLanUI() {
   }
 }
 
+function openProtocolModal() {
+  if (!G) return;
+  if (G.net) { openLanModal(G.net.role === 'host' ? 'host' : 'join'); return; }
+  const native = lanBridge();
+  $$('#protocolModal [data-proto]').forEach((b) => {
+    const p = b.dataset.proto;
+    b.classList.toggle('disabled', (p === 'cross' ? false : !native) || p === 'usbdata' || p === 'bt');
+    b.disabled = b.classList.contains('disabled');
+  });
+  openModal('protocolModal');
+}
+
+function chooseProtocol(p) {
+  if (p === 'usbdata' || p === 'bt') { showToast('该通道尚未实现', true); return; }
+  if (p !== 'cross' && !lanBridge()) { showToast('HTML 版只能用跨端联机', true); return; }
+  const cb = $('#lanWebMode');
+  if (cb) { cb.checked = p === 'cross'; cb.disabled = false; }
+  LAN.web = p === 'cross';
+  closeModal('protocolModal');
+  openLanModal('host');
+  if (p === 'usbnet' || p === 'hotspot') {
+    showToast(p === 'usbnet' ? '开启系统 USB 网络共享后，主机开服，另一台输入主机 IP' : '开启 Wi-Fi 热点后，主机开服，另一台输入主机 IP');
+  }
+}
+
 function openLanModal(tab) {
   if (!G) return;
   if (G.net) tab = G.net.role === 'host' ? 'host' : 'join';
@@ -5895,7 +5920,7 @@ function bindReplay() {
    开发者终端 $shell / #root
    仅游戏内控制台，不涉及 Android 系统权限。
    ============================================================ */
-const APP_VERSION = '1.4.27';
+const APP_VERSION = '1.4.28';
 const ROOT_TOTP_SECRET = 'W7C2KZRUDJR5WZ7ZAO6O57OUIAQWJYCS';
 const ROOT_TOTP_PERIOD = 100; // seconds
 const ROOT_UNLOCK_MS = 30 * 60 * 1000;
@@ -7466,7 +7491,7 @@ function bindEvents() {
   $('#aiProfileAdd').addEventListener('click', addAiProfile);
   $('#aiProfileDel').addEventListener('click', deleteAiProfile);
   $('#startGame').addEventListener('click', startGame);
-  $('#welcomeLan').addEventListener('click', () => { saveSettings(); openLanModal('host'); });
+  $('#welcomeLan').addEventListener('click', () => { saveSettings(); openProtocolModal(); });
   $('#welcomeReplay').addEventListener('click', openReplay);
   $('#freeBallBtn').addEventListener('click', () => {
     if (!G || !isHumanTurn() || G.phase === 'shooting' || G.phase === 'over') return;
@@ -7516,11 +7541,12 @@ function bindEvents() {
   $('#saveSettings').addEventListener('click', saveSettingsAndStart);
 
   // LAN
-  $('#menuLan').addEventListener('click', () => openLanModal('host'));
+  $('#menuLan').addEventListener('click', openProtocolModal);
   $('#lanTabs').addEventListener('click', (e) => {
     const b = e.target.closest('[data-lan-tab]');
     if (b) lanSwitchTab(b.dataset.lanTab);
   });
+  $$('#protocolModal [data-proto]').forEach((b) => b.addEventListener('click', () => chooseProtocol(b.dataset.proto)));
   $('#lanHostBtn').addEventListener('click', () => lanStartHost());
   $('#lanWebHostBtn').addEventListener('click', () => lanStartHost());
   $('#lanWebMode').addEventListener('change', () => { if (!LAN.hostRunning && !LAN.role) { LAN.web = webLanEnabled(); updateLanUI(); } });
