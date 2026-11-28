@@ -91,6 +91,8 @@ const DEFAULT_SETTINGS = {
   aim: true,
   sound: true,
   freeBallLocal: false,
+  sandboxEnabled: true,
+  sandboxLimit: null,
   developer: false,
   modelCache: {},
   aiProfiles: [],
@@ -182,6 +184,9 @@ let noisePattern = null;
 let bannerTimer = 0, toastTimer = 0, aiTimer = 0, aiToken = 0;
 let SB = false;
 let AI_THINK_OVERRIDE = null;
+let PHYS_ACC = 0;
+const PHYS_STEP = 1 / 120;
+const LAN_NET_VERSION = 'yigan-lan-3';
 let RECORDER = null;
 let REPLAYS = [];
 let REPLAY_ACTIVE = false;
@@ -602,6 +607,7 @@ function newGame(opts = {}) {
   clearTimeout(aiTimer);
   clearTimeout(bannerTimer);
   aiToken++;
+  PHYS_ACC = 0;
   const requestedMode = opts.mode || S.mode;
   const mode = requestedMode === 'snooker6' ? 'snooker' : requestedMode;
   let seats;
@@ -630,6 +636,7 @@ function newGame(opts = {}) {
       { name: p1Name, isAI: seats[1].type === 'local' || seats[1].type === 'ai', group: null, score: 0 },
     ],
     current: 0,
+    lastShownTurn: null,
     phase: 'aim',
     winner: null,
     breakShot: true,
@@ -852,6 +859,8 @@ function updateHUD() {
   $('#btnSound').setAttribute('aria-pressed', String(!!S.sound));
   $('#btnAim').setAttribute('aria-pressed', String(!!S.aim));
   $('#handHint').classList.toggle('show', (G.ballInHand || G.freeBallDrag) && isHumanTurn() && G.phase !== 'over');
+  const fbBtn = $('#freeBallBtn');
+  if (fbBtn) fbBtn.hidden = !((G.ballInHand || G.freeBallDrag) && isHumanTurn() && G.phase !== 'shooting' && G.phase !== 'over');
   $('#hintBar').classList.toggle('hide', G.phase === 'shooting' || G.aiThinking || G.phase === 'over');
   if (G.net && G.net.pendingShot) $('#hintBar').textContent = '等待主机确认击球…';
   else if (G.net && G.current !== G.net.localPlayer) $('#hintBar').textContent = '等待对方击球…';
@@ -859,6 +868,14 @@ function updateHUD() {
   else if (G.freeBallDrag && isHumanTurn()) $('#hintBar').textContent = '自由球：点白球可继续拖动调整，点其他地方瞄准';
   else if (G.aiThinking) $('#hintBar').textContent = 'AI 正在计算走位…';
   else $('#hintBar').textContent = '拖动桌面瞄准 · 右侧球杆下滑击球';
+  if (G.phase !== 'over' && !REPLAY_ACTIVE && !$('#welcome').classList.contains('show') && G.lastShownTurn !== G.current) {
+    G.lastShownTurn = G.current;
+    const myTurn = G.net ? G.current === G.net.localPlayer : G.current === 0;
+    const who = (G.players[G.current] && G.players[G.current].name) || '对手';
+    showBanner(myTurn ? '你的回合' : `${who} 的回合`, myTurn ? '请击球' : '等待对方击球', myTurn ? 'good' : '', 1100);
+    updatePowerUI();
+    updateCueDock();
+  }
   renderLog();
   renderAiBadge();
   updateCueDock();
@@ -981,12 +998,16 @@ function shoot(force = false) {
   if (!cue || !cue.active || G.ballInHand) return false;
   G.freeBallDrag = false;
 
-  if (G.net && G.net.role === 'guest' && !G.net.applyingRemote) return lanGuestShoot();
+  if (G.net && G.net.role === 'guest' && !G.net.applyingRemote) {
+    G.net.localShot = true;
+    G.net.pendingShot = false;
+  }
 
   clampBallsToTable();
   startReplayShot();
   resetShotTracking();
   G.phase = 'shooting';
+  PHYS_ACC = 0;
   G.shotActive = true;
   G.shotIndex++;
   G.aiPlan = null;
@@ -1010,14 +1031,19 @@ function updatePhysics(dt) {
   if (!G || G.phase !== 'shooting') return;
   const moving = activeBalls().filter((b) => Math.hypot(b.vx, b.vy) > 0.5);
   if (!moving.length) {
+    PHYS_ACC = 0;
     checkShotFinished();
     return;
   }
-  let maxV = 0;
-  for (const b of moving) maxV = Math.max(maxV, Math.hypot(b.vx, b.vy));
-  const steps = clamp(Math.ceil((maxV * dt) / (G.R * 0.45)), 1, 14);
-  const h = dt / steps;
-  for (let i = 0; i < steps; i++) simulateStep(h);
+  PHYS_ACC += Math.min(0.05, Math.max(0, dt));
+  let steps = 0;
+  const maxSteps = 60;
+  while (PHYS_ACC >= PHYS_STEP && steps < maxSteps) {
+    simulateStep(PHYS_STEP);
+    PHYS_ACC -= PHYS_STEP;
+    steps++;
+  }
+  if (steps >= maxSteps) PHYS_ACC = 0;
   checkShotFinished();
   replayRecordFrame();
 }
@@ -1451,6 +1477,7 @@ function endShot({ continueTurn = false, foul = false, ballInHand = false, banne
   }
   if (banner) showBanner(banner, sub, foul ? 'bad' : '');
   updateHUD();
+  if (G.net && G.net.role === 'guest' && G.net.localShot) lanGuestSendFinal();
   if (G.phase === 'over') return;
   maybeAi();
   if (G.net && G.net.role === 'host') lanQueueStateSoon();
@@ -1671,6 +1698,7 @@ function endGame(winner, reason) {
   aiToken++;
   addLog(reason, true);
   if (winner === 0) sfx('win'); else if (winner === 1) sfx('lose');
+  if (G.net && G.net.role === 'guest' && G.net.localShot) lanGuestSendFinal();
   updateHUD();
   showOver();
   if (G.net && G.net.role === 'host') lanQueueStateSoon(100);
@@ -2807,6 +2835,8 @@ function aiThinkRounds() {
   if (G.aiThinkLimit !== null && Number.isFinite(G.aiThinkLimit)) {
     return clamp(Math.floor(G.aiThinkLimit), 0, 10);
   }
+  if (S.sandboxEnabled === false) return 0;
+  if (S.sandboxLimit !== null && S.sandboxLimit !== undefined && Number.isFinite(Number(S.sandboxLimit))) return clamp(Math.floor(Number(S.sandboxLimit)), 0, 10);
   const lvl = seatDifficulty(G.current);
   return lvl === 'master' ? 5 : lvl === 'normal' ? 1 : 0;
 }
@@ -3752,6 +3782,15 @@ const LAN = {
   lastShotV: 0,
   web: false,
   code: '',
+  started: false,
+  mode: '8ball',
+  strategy: 'rotation',
+  clients: new Map(),
+  controllers: { 0: [], 1: [] },
+  turnNo: { 0: -1, 1: -1 },
+  grabLocked: { 0: false, 1: false },
+  hostSeat: 0,
+  clientId: 'host',
 };
 
 const WEB_LAN = { peer: null, conn: null, requests: [], pending: new Map(), code: '', joined: false };
@@ -3860,6 +3899,82 @@ function webRequest(body) {
 }
 
 
+function lanClientName(id) {
+  const c = LAN.clients.get(id);
+  return c ? c.name : (id === 'host' ? '房主' : '玩家');
+}
+
+function lanSeatName(seat) {
+  const list = LAN.controllers[seat] || [];
+  return list.map(lanClientName).join(' / ') || (seat === 0 ? 'P1' : 'P2');
+}
+
+function lanInitRoom() {
+  LAN.clients = new Map();
+  LAN.clients.set('host', { id: 'host', name: '房主', isHost: true });
+  LAN.controllers = { 0: ['host'], 1: [] };
+  LAN.turnNo = { 0: -1, 1: -1 };
+  LAN.grabLocked = { 0: false, 1: false };
+  LAN.hostSeat = 0;
+  LAN.clientId = 'host';
+  LAN.started = false;
+  LAN.mode = S.mode;
+  LAN.strategy = 'rotation';
+}
+
+function lanAddClient(id, name, isHost = false) {
+  if (!id) id = 'guest-' + Math.random().toString(36).slice(2, 8);
+  LAN.clients.set(id, { id, name: String(name || '玩家').slice(0, 12), isHost });
+  if (!LAN.started) {
+    if (!LAN.controllers[1].length) LAN.controllers[1] = [id];
+    else if (!LAN.controllers[0].length) LAN.controllers[0] = [id];
+  }
+  return id;
+}
+
+function lanAssignClient(id, seat) {
+  if (!LAN.clients.has(id)) return;
+  LAN.controllers[0] = LAN.controllers[0].filter((x) => x !== id);
+  LAN.controllers[1] = LAN.controllers[1].filter((x) => x !== id);
+  if (seat === 0 || seat === 1) LAN.controllers[seat].push(id);
+  if (id === 'host') LAN.hostSeat = seat === 0 || seat === 1 ? seat : null;
+  renderRoomUI();
+}
+
+function lanActiveClient(seat) {
+  const list = LAN.controllers[seat] || [];
+  if (!list.length) return null;
+  if (LAN.strategy === 'grab') return LAN.grabLocked[seat] ? null : '*';
+  const n = Math.max(0, LAN.turnNo[seat] || 0);
+  return list[n % list.length];
+}
+
+function lanCanAct(id, seat) {
+  if (!id || !(LAN.controllers[seat] || []).includes(id)) return false;
+  if (LAN.strategy === 'grab') return !LAN.grabLocked[seat];
+  return lanActiveClient(seat) === id;
+}
+
+function lanBeginTurn(seat) {
+  LAN.turnNo[seat] = (LAN.turnNo[seat] ?? -1) + 1;
+  LAN.grabLocked[seat] = false;
+}
+
+function lanRoomInfo() {
+  if (!LAN.role) return null;
+  return {
+    mode: LAN.mode,
+    strategy: LAN.strategy,
+    started: LAN.started,
+    hostSeat: LAN.hostSeat,
+    controllers: { 0: [...LAN.controllers[0]], 1: [...LAN.controllers[1]] },
+    clients: [...LAN.clients.values()].map((c) => ({ id: c.id, name: c.name, isHost: !!c.isHost })),
+    active: { 0: lanActiveClient(0), 1: lanActiveClient(1) },
+    grabLocked: { ...LAN.grabLocked },
+    sandbox: { enabled: S.sandboxEnabled !== false, limit: S.sandboxLimit ?? null },
+  };
+}
+
 function lanBridge() {
   return !!(window.Android && typeof window.Android.lanStart === 'function');
 }
@@ -3907,7 +4022,7 @@ function updateLanUI() {
 在另一台设备选“跨端联机”并输入此码` : '正在生成配对码…';
     } else {
       const lines = LAN.ips.length ? LAN.ips.map((ip) => `${ip}:${LAN.port}`).join('\n') : '未检测到局域网 IP\n请确认 Wi-Fi 已连接';
-      addr.textContent = lines;
+      addr.textContent = lines + `\n房主模式：${modeName(S.mode)}`;
     }
     addr.style.whiteSpace = 'pre-line';
   } else {
@@ -3926,6 +4041,16 @@ function updateLanUI() {
   }
   if (G && G.net && G.net.role === 'guest' && LAN.connected) {
     lanStatus('#lanJoinStatus', LAN.web ? `已连接 · 配对码 ${LAN.code}` : `已连接 ${LAN.hostUrl.replace('http://', '')}`, 'ok');
+  }
+  const badge = $('#roomBadge');
+  if (badge) {
+    if (LAN.hostRunning) {
+      badge.hidden = false;
+      badge.textContent = LAN.web ? `房间 ${LAN.code} · ${modeName(S.mode)}` : `${(LAN.ips[0] || '本机')}:${LAN.port} · ${modeName(S.mode)}`;
+    } else if (G && G.net && G.net.role === 'guest') {
+      badge.hidden = false;
+      badge.textContent = LAN.web ? `已加入 ${LAN.code}` : `已加入 ${LAN.hostUrl.replace('http://', '')}`;
+    } else badge.hidden = true;
   }
 }
 
@@ -3956,6 +4081,7 @@ async function lanStartHost() {
       LAN.lastShotV = 0;
       LAN.guestName = '远程玩家';
       LAN.code = code;
+      lanInitRoom();
       clearInterval(LAN.hostTimer);
       LAN.hostTimer = setInterval(lanPollHost, 80);
       updateLanUI();
@@ -3985,6 +4111,7 @@ async function lanStartHost() {
   LAN.events = [];
   LAN.lastShotV = 0;
   LAN.guestName = '远程玩家';
+  lanInitRoom();
   clearInterval(LAN.hostTimer);
   LAN.hostTimer = setInterval(lanPollHost, 80);
   updateLanUI();
@@ -4020,6 +4147,9 @@ function lanPollHost() {
 
 function lanHandleHostRequest(body) {
   if (body.join) {
+    if (body.netVersion && body.netVersion !== LAN_NET_VERSION) {
+      return { ok: false, error: '客户端联机协议不一致，请两边更新到同一版本' };
+    }
     const name = String(body.name || '远程玩家').replace(/[<>]/g, '').slice(0, 12) || '远程玩家';
     LAN.guestName = name;
     LAN.connected = true;
@@ -4039,6 +4169,20 @@ function lanHandleHostRequest(body) {
   }
 
   if (!G || !G.net || G.net.role !== 'host') return { ok: false, error: '房主尚未开始对局' };
+  if (body.action && body.action.type === 'shot-final') {
+    const seat = body.clientId && body.clientId !== 'host' ? 1 : 1;
+    if (G.current !== seat) return { ok: false, error: '还没轮到你' };
+    if (G.phase === 'shooting') return { ok: false, error: '上一杆还没结束' };
+    const snap = body.action.state;
+    if (!snap || !Array.isArray(snap.balls)) return { ok: false, error: '最终状态无效' };
+    const names = G.players.map((p) => p.name);
+    applyLanState(snap);
+    for (let i = 0; i < 2; i++) if (G.players[i] && names[i]) G.players[i].name = names[i];
+    updateHUD();
+    if (G.phase === 'over') showOver();
+    lanQueueEvent({ type: 'state', state: gameSnapshot() });
+    return { ok: true, version: LAN.version, events: lanEventsSince(body.since) };
+  }
   if (body.action && body.action.type === 'shot') {
     if (G.current !== 1) return { ok: false, error: '还没轮到你' };
     if (G.phase === 'shooting') return { ok: false, error: '上一杆还没结束' };
@@ -4247,7 +4391,7 @@ async function lanJoin() {
       LAN.hostUrl = 'http://' + address;
       LAN.port = parseInt(address.split(':').pop(), 10) || 8765;
     }
-    const res = await lanPost({ join: true, name });
+    const res = await lanPost({ join: true, name, appVersion: APP_VERSION, netVersion: LAN_NET_VERSION });
     if (!res.state) throw new Error('房主没有返回对局');
     hideWelcome();
     closeAllModals();
@@ -4352,6 +4496,26 @@ async function lanGuestPoll() {
       clearTimeout(LAN.guestTimer);
       LAN.guestTimer = setTimeout(lanGuestPoll, delay);
     }
+  }
+}
+
+async function lanGuestSendFinal() {
+  if (!G || !G.net || G.net.role !== 'guest' || !G.net.localShot) return;
+  const state = gameSnapshot();
+  G.net.localShot = false;
+  G.net.pendingShot = true;
+  try {
+    const res = await lanPost({
+      clientId: G.net.clientId || 'guest',
+      action: { type: 'shot-final', state },
+      since: LAN.version,
+    });
+    handleLanGuestResponse(res);
+  } catch (e) {
+    showToast('最终状态发送失败：' + (e && e.message ? e.message : e), true);
+  } finally {
+    if (G && G.net) G.net.pendingShot = false;
+    updateHUD();
   }
 }
 
@@ -5720,7 +5884,7 @@ function bindReplay() {
    开发者终端 $shell / #root
    仅游戏内控制台，不涉及 Android 系统权限。
    ============================================================ */
-const APP_VERSION = '1.4.24';
+const APP_VERSION = '1.4.25';
 const ROOT_TOTP_SECRET = 'W7C2KZRUDJR5WZ7ZAO6O57OUIAQWJYCS';
 const ROOT_TOTP_PERIOD = 100; // seconds
 const ROOT_UNLOCK_MS = 30 * 60 * 1000;
@@ -7085,6 +7249,8 @@ function fillSettingsForm() {
   $('#setAim').checked = !!S.aim;
   $('#setSound').checked = !!S.sound;
   $('#setFreeBallLocal').checked = S.freeBallLocal !== false;
+  $('#setSandboxEnabled').value = S.sandboxEnabled === false ? '0' : '1';
+  $('#setSandboxLimit').value = S.sandboxLimit == null ? '' : String(S.sandboxLimit);
   populateProviders();
   populateAiProfileSelect();
   fillAiProfileForm(activeAiProfile());
@@ -7136,6 +7302,8 @@ async function saveSettingsAndStart() {
   S.aim = $('#setAim').checked;
   S.sound = $('#setSound').checked;
   S.freeBallLocal = $('#setFreeBallLocal').checked;
+  S.sandboxEnabled = $('#setSandboxEnabled').value !== '0';
+  S.sandboxLimit = $('#setSandboxLimit').value === '' ? null : clamp(Number($('#setSandboxLimit').value) || 0, 0, 10);
   if ($('#setTranslateAi') && $('#setTranslateAi').value) S.translateAiId = $('#setTranslateAi').value;
   const opp = $('#setOpponent').value;
   if (opp === 'lan') {
@@ -7289,6 +7457,13 @@ function bindEvents() {
   $('#startGame').addEventListener('click', startGame);
   $('#welcomeLan').addEventListener('click', () => { saveSettings(); openLanModal('host'); });
   $('#welcomeReplay').addEventListener('click', openReplay);
+  $('#freeBallBtn').addEventListener('click', () => {
+    if (!G || !isHumanTurn() || G.phase === 'shooting' || G.phase === 'over') return;
+    G.ballInHand = true; G.freeBallDrag = true; G.phase = 'ballInHand';
+    const c = cueBall(); if (c) G.lastValidCue = { x: c.x, y: c.y };
+    updateHUD(); showToast('拖动白球到新位置');
+  });
+  $('#roomBadge').addEventListener('click', () => openLanModal('host'));
   $('#welcomeImport').addEventListener('click', importReplayArchive);
   $('#settingsHome').addEventListener('click', returnHome);
   $('#welcomeSettings').addEventListener('click', openSettings);
