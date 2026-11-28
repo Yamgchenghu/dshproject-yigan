@@ -530,39 +530,6 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
-        public String usbTransportStatus() {
-            try {
-                JSONObject o = new JSONObject();
-                o.put("ok", false);
-                o.put("reserved", true);
-                o.put("role", "");
-                o.put("error", "USB transport interface reserved, not implemented");
-                return o.toString();
-            } catch (Exception e) { return "{\"ok\":false,\"reserved\":true}"; }
-        }
-
-        @JavascriptInterface
-        public String usbTransportInit(String role) {
-            try {
-                JSONObject o = new JSONObject();
-                o.put("ok", false);
-                o.put("reserved", true);
-                o.put("role", role == null ? "" : role);
-                o.put("error", "USB transport interface reserved; use /sync JSON protocol");
-                return o.toString();
-            } catch (Exception e) { return "{\"ok\":false,\"reserved\":true}"; }
-        }
-
-        @JavascriptInterface
-        public String usbTransportPoll() { return "[]"; }
-
-        @JavascriptInterface
-        public void usbTransportSend(String data) { /* reserved */ }
-
-        @JavascriptInterface
-        public void usbTransportStop() { /* reserved */ }
-
-        @JavascriptInterface
         public String startLocalOnlyHotspot() {
             if (Build.VERSION.SDK_INT < 26) return "{\"ok\":false,\"error\":\"系统低于 Android 8.0\"}";
             if (!hasHotspotPermission()) {
