@@ -4534,7 +4534,9 @@ function openReplay() {
   clearTimeout(aiTimer);
   aiToken++;
   if (G && G.aiThinking) G.aiThinking = false;
-  REPLAY_LIVE = { G, paused, base: null };
+  const welcomeWasOpen = $('#welcome').classList.contains('show');
+  REPLAY_LIVE = { G, paused, base: null, welcomeWasOpen };
+  hideWelcome();
   REPLAY_STATE = {
     list,
     replay: list[list.length - 1],
@@ -4574,6 +4576,7 @@ function closeReplay() {
   REPLAY_ACTIVE = false;
   G = live ? live.G : G;
   paused = false;
+  const welcomeWasOpen = !!(live && live.welcomeWasOpen);
   REPLAY_LIVE = null;
   REPLAY_STATE = null;
   REPLAY_TINT = null;
@@ -4582,10 +4585,11 @@ function closeReplay() {
   REPLAY_THINK_RESERVE = 0;
   REPLAY_GUIDE = null;
   tableCache = null;
+  if (welcomeWasOpen) showWelcome();
   updateHUD();
   updateCueDock();
-  if (G && G.phase === 'over') showOver();
-  else if (G && !anyModalOpen()) maybeAi();
+  if (!welcomeWasOpen && G && G.phase === 'over') showOver();
+  else if (!welcomeWasOpen && G && !anyModalOpen()) maybeAi();
 }
 
 function replayLoad(replay) {
@@ -5140,7 +5144,7 @@ function bindReplay() {
    开发者终端 $shell / #root
    仅游戏内控制台，不涉及 Android 系统权限。
    ============================================================ */
-const APP_VERSION = '1.4.13';
+const APP_VERSION = '1.4.14';
 const ROOT_TOTP_SECRET = 'W7C2KZRUDJR5WZ7ZAO6O57OUIAQWJYCS';
 const ROOT_TOTP_PERIOD = 100; // seconds
 const ROOT_UNLOCK_MS = 30 * 60 * 1000;
