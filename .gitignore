@@ -9,3 +9,10 @@ shots/
 *.apk
 *.idsig
 .DS_Store
+
+# EXE build output
+exe/**/bin/
+exe/**/obj/
+exe/**/data/
+*.exe
+*.pdb
