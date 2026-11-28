@@ -882,3 +882,6 @@ body.replay-mode .replay-top{flex:0 0 auto}
 .free-ball-btn{position:absolute;left:12px;bottom:14px;z-index:18;height:32px;padding:0 12px;border-radius:7px;border:1px solid rgba(227,193,115,.4);background:rgba(7,16,11,.88);color:var(--gold);font-size:10px}
 .room-badge{position:fixed;left:10px;bottom:8px;z-index:70;padding:5px 9px;border-radius:6px;border:1px solid rgba(227,193,115,.25);background:rgba(6,14,10,.9);color:#b9c9bd;font-size:8px;max-width:52vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer}
 body.replay-mode .room-badge{display:none}
+.offline-links{display:flex;gap:5px;padding:0 18px 5px;flex-wrap:wrap}
+.offline-links button{height:25px;padding:0 8px;border-radius:4px;border:1px solid rgba(255,255,255,.1);background:rgba(255,255,255,.03);color:#9fb2a5;font-size:8px}
+.offline-note{padding:0 18px 6px;color:#71857a;font-size:8px;line-height:1.45}
