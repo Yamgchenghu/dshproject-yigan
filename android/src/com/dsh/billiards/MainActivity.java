@@ -15,6 +15,10 @@ import android.provider.Settings;
 import android.graphics.Color;
 import android.provider.MediaStore;
 import android.net.Uri;
+import android.net.wifi.WifiManager;
+import android.net.wifi.SoftApConfiguration;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
@@ -64,6 +68,7 @@ public class MainActivity extends Activity {
     private boolean btHost = false;
     private final ConcurrentLinkedQueue<String> btInbox = new ConcurrentLinkedQueue<>();
     private int btSeq = 0;
+    private WifiManager.LocalOnlyHotspotReservation localOnlyHotspot;
     private static final int REQ_FILE_SAVE = 7101;
     private static final int REQ_FILE_OPEN = 7102;
     private int filePickMode = 0;
@@ -276,6 +281,34 @@ public class MainActivity extends Activity {
         }
     }
 
+    private boolean hasHotspotPermission() {
+        if (Build.VERSION.SDK_INT >= 33) {
+            return checkSelfPermission(Manifest.permission.NEARBY_WIFI_DEVICES) == PackageManager.PERMISSION_GRANTED;
+        }
+        return checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    private void requestHotspotPermission() {
+        if (Build.VERSION.SDK_INT >= 33) {
+            requestPermissions(new String[]{Manifest.permission.NEARBY_WIFI_DEVICES}, 7401);
+        } else {
+            requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION}, 7401);
+        }
+    }
+
+    private void stopLocalOnlyHotspotInternal() {
+        try { if (localOnlyHotspot != null) localOnlyHotspot.close(); } catch (Exception ignored) {}
+        localOnlyHotspot = null;
+    }
+
+    private void hotspotResult(boolean ok, String ssid, String pass, String error) {
+        if (web == null) return;
+        try {
+            final String js = "window.__nativeHotspotResult&&window.__nativeHotspotResult(" + ok + "," + JSONObject.quote(ssid == null ? "" : ssid) + "," + JSONObject.quote(pass == null ? "" : pass) + "," + JSONObject.quote(error == null ? "" : error) + ")";
+            web.post(() -> web.evaluateJavascript(js, null));
+        } catch (Exception ignored) {}
+    }
+
     private void btStatusCallback(boolean connected, String error) {
         if (web == null) return;
         try {
@@ -345,6 +378,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        stopLocalOnlyHotspotInternal();
         if (lanHost != null) { lanHost.stop(); lanHost = null; }
         io.shutdownNow();
         if (web != null) {
@@ -517,6 +551,57 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void usbTransportStop() { /* reserved */ }
+
+        @JavascriptInterface
+        public String startLocalOnlyHotspot() {
+            if (Build.VERSION.SDK_INT < 26) return "{\"ok\":false,\"error\":\"系统低于 Android 8.0\"}";
+            if (!hasHotspotPermission()) {
+                requestHotspotPermission();
+                return "{\"ok\":false,\"error\":\"请授权附近设备/位置权限后重试\"}";
+            }
+            runOnUiThread(() -> {
+                try {
+                    WifiManager wm = (WifiManager) getApplicationContext().getSystemService(WIFI_SERVICE);
+                    stopLocalOnlyHotspotInternal();
+                    wm.startLocalOnlyHotspot(new WifiManager.LocalOnlyHotspotCallback() {
+                        @Override
+                        public void onStarted(WifiManager.LocalOnlyHotspotReservation reservation) {
+                            localOnlyHotspot = reservation;
+                            String ssid = "", pass = "";
+                            try {
+                                if (Build.VERSION.SDK_INT >= 30) {
+                                    SoftApConfiguration c = reservation.getSoftApConfiguration();
+                                    if (c != null) { ssid = c.getSsid(); pass = c.getPassphrase(); }
+                                } else {
+                                    android.net.wifi.WifiConfiguration c = reservation.getWifiConfiguration();
+                                    if (c != null) { ssid = c.SSID; pass = c.preSharedKey; }
+                                }
+                            } catch (Exception ignored) {}
+                            hotspotResult(true, ssid, pass, "");
+                        }
+                        @Override
+                        public void onFailed(int reason) { hotspotResult(false, "", "", "启动失败，reason=" + reason); }
+                        @Override
+                        public void onStopped() { hotspotResult(false, "", "", "热点已停止"); }
+                    }, new Handler(Looper.getMainLooper()));
+                } catch (Exception e) {
+                    hotspotResult(false, "", "", String.valueOf(e.getMessage()));
+                }
+            });
+            return "{\"ok\":true,\"starting\":true}";
+        }
+
+        @JavascriptInterface
+        public void stopLocalOnlyHotspot() { runOnUiThread(MainActivity.this::stopLocalOnlyHotspotInternal); }
+
+        @JavascriptInterface
+        public String localHotspotStatus() {
+            try {
+                JSONObject o = new JSONObject();
+                o.put("active", localOnlyHotspot != null);
+                return o.toString();
+            } catch (Exception e) { return "{\"active\":false}"; }
+        }
 
         @JavascriptInterface
         public String btStatus() {
