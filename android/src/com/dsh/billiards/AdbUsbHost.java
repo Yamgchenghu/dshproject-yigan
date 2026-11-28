@@ -283,9 +283,10 @@ public class AdbUsbHost {
             byte[] data = new byte[SHA1_DIGEST_INFO.length + token.length];
             System.arraycopy(SHA1_DIGEST_INFO, 0, data, 0, SHA1_DIGEST_INFO.length);
             System.arraycopy(token, 0, data, SHA1_DIGEST_INFO.length, token.length);
-            javax.crypto.Cipher c = javax.crypto.Cipher.getInstance("RSA/ECB/PKCS1Padding");
-            c.init(javax.crypto.Cipher.PRIVATE_KEY, keyPair.getPrivate());
-            return c.doFinal(data);
+            Signature s = Signature.getInstance("NONEwithRSA");
+            s.initSign(keyPair.getPrivate());
+            s.update(data);
+            return s.sign();
         }
         if (mode == 1) {
             javax.crypto.Cipher c = javax.crypto.Cipher.getInstance("RSA/ECB/PKCS1Padding");
