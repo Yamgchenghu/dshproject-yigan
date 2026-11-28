@@ -21,6 +21,10 @@
 - 设置页新增“返回主页”。
 - 新增跨端联机：APK/网页通过 PeerJS 配对码 + WebRTC 点对点同步；网页版默认走这条通道。
 - HTML 版已上 GitHub Pages，可直接打开游玩。
+
+> **Windows EXE 版**：基于同一套 `web/` 前端打包的单文件桌面程序，局域网 / USB 网络共享 / 热点 / 蓝牙 / 跨端联机与 APK 完全互通。
+> 到 [Releases](https://github.com/Yamgchenghu/dshproject-yigan/releases) 下载 `YiganQingtai-<版本>-win-x64.exe` 即可运行；
+> 源码在 [`exe_version`](https://github.com/Yamgchenghu/dshproject-yigan/tree/exe_version) 分支，说明见 [exe/README.md](exe/README.md)，协议见 [PROTOCOL.md](PROTOCOL.md)。
 - 修复部分大模型因输出上限过小/回放记录异常导致的“调用失败”；错误提示现在会显示具体原因。
 - 大模型不返回 JSON 时自动用严格提示重试；支持从无花括号的 angle/power 文本中提取；仍失败才会本地接管。
 - 联机时 `$shell` 全部不生效；`#root` 只在本机是房主时生效。
