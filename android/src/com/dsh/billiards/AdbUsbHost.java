@@ -13,6 +13,8 @@ import android.hardware.usb.UsbEndpoint;
 import android.hardware.usb.UsbInterface;
 import android.hardware.usb.UsbManager;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.Base64;
 
 import org.json.JSONObject;
@@ -63,6 +65,9 @@ public class AdbUsbHost {
     private final ArrayBlockingQueue<byte[]> incoming = new ArrayBlockingQueue<>(128);
     private KeyPair keyPair;
     private boolean authSignatureSent = false;
+    private boolean authPublicKeySent = false;
+    private final StringBuilder diag = new StringBuilder();
+    private final Handler handler = new Handler(Looper.getMainLooper());
     private UsbDevice pendingDevice;
     private final BroadcastReceiver receiver;
 
@@ -93,6 +98,7 @@ public class AdbUsbHost {
             pendingDevice = dev;
             state = "permission";
             message = "等待 USB 调试授权";
+            log("USB permission requested");
             try {
                 int flags = Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_MUTABLE : 0;
                 PendingIntent pi = PendingIntent.getBroadcast(activity, 0, new Intent(ACTION).setPackage(activity.getPackageName()), flags);
@@ -121,8 +127,16 @@ public class AdbUsbHost {
             o.put("state", state);
             o.put("message", message);
             o.put("port", PORT);
+            o.put("log", diag.toString());
             return o.toString();
         } catch (Exception e) { return "{\"ok\":false,\"state\":\"error\"}"; }
+    }
+
+    private void log(String s) {
+        synchronized (diag) {
+            diag.append(System.currentTimeMillis() % 100000).append(' ').append(s).append('\n');
+            if (diag.length() > 4000) diag.delete(0, diag.length() - 3000);
+        }
     }
 
     private void fail(String msg) {
@@ -166,6 +180,7 @@ public class AdbUsbHost {
             epIn = in; epOut = out;
             keyPair = KeyPairGenerator.getInstance("RSA").generateKeyPair();
             running = true; state = "auth"; message = "ADB 认证中，请在另一台手机允许 USB 调试";
+            log("USB opened " + dev.getDeviceName());
             reader = new Thread(this::readLoop, "yigan-adb-usb-read");
             reader.setDaemon(true); reader.start();
             send(A_CNXN, 0x01000000, 4096, "host::features=shell_v2,cmd,stat_v2".getBytes("UTF-8"));
@@ -187,11 +202,13 @@ public class AdbUsbHost {
                 if (len < 0 || len > 1024 * 1024) break;
                 byte[] data = new byte[len];
                 if (len > 0 && !readExact(data, len)) break;
+                log("RX cmd=" + cmd + " a0=" + a0 + " a1=" + a1 + " len=" + len);
                 if (cmd == A_AUTH) {
                     if (a0 == 1) auth(data);
                 } else if (cmd == A_CNXN) {
                     activeLocal = 0; activeRemote = 0;
                     state = "connected"; message = "ADB 已连接，本地代理 127.0.0.1:" + PORT;
+                    log("CNXN connected");
                     startProxy();
                     notifyJs();
                 } else if (cmd == A_OKAY) {
@@ -212,21 +229,38 @@ public class AdbUsbHost {
 
     private void auth(byte[] token) {
         try {
-            Signature s = Signature.getInstance("SHA1withRSA");
-            s.initSign(keyPair.getPrivate());
-            s.update(token);
             if (!authSignatureSent) {
+                Signature s = Signature.getInstance("SHA1withRSA");
+                s.initSign(keyPair.getPrivate());
+                s.update(token);
                 byte[] sig = s.sign();
                 send(A_AUTH, 2, 0, sig);
                 authSignatureSent = true;
                 state = "auth"; message = "ADB 签名已发送，等待授权";
+                log("TX AUTH signature");
+                handler.postDelayed(() -> {
+                    if (running && !authPublicKeySent && !"connected".equals(state)) {
+                        sendPublicKey();
+                    }
+                }, 1200);
             } else {
-                send(A_AUTH, 3, 0, publicKey().getBytes("UTF-8"));
-                state = "auth"; message = "已发送 ADB 公钥，请在另一台手机点允许";
+                sendPublicKey();
             }
             notifyJs();
         } catch (Exception e) { fail("ADB 认证失败：" + e.getMessage()); }
     }
+
+    private void sendPublicKey() {
+        try {
+            if (authPublicKeySent) return;
+            send(A_AUTH, 3, 0, publicKey().getBytes("UTF-8"));
+            authPublicKeySent = true;
+            state = "auth"; message = "已发送 ADB 公钥，请在另一台手机点允许";
+            log("TX AUTH publickey");
+            notifyJs();
+        } catch (Exception e) { fail("ADB 公钥失败：" + e.getMessage()); }
+    }
+
 
     private String publicKey() {
         try {
@@ -312,6 +346,7 @@ public class AdbUsbHost {
         ByteBuffer b = ByteBuffer.allocate(24).order(ByteOrder.LITTLE_ENDIAN);
         b.putInt(cmd); b.putInt(a0); b.putInt(a1); b.putInt(len); b.putInt(len == 0 ? 0 : sum(data)); b.putInt(cmd ^ 0xffffffff);
         try {
+            log("TX cmd=" + cmd + " a0=" + a0 + " a1=" + a1 + " len=" + len);
             conn.bulkTransfer(epOut, b.array(), 24, 1000);
             if (len > 0) conn.bulkTransfer(epOut, data, len, 2000);
         } catch (Exception ignored) {}
