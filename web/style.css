@@ -898,3 +898,8 @@ body.replay-mode .room-badge{display:none}
 .local-hotspot-info{margin:0 18px 8px;padding:7px 9px;border-radius:6px;border:1px solid rgba(227,193,115,.25);background:rgba(227,193,115,.06);color:#d8c793;font-size:8px;line-height:1.55;white-space:pre-wrap}
 .sim-notice{position:fixed;left:50%;top:8px;transform:translateX(-50%);z-index:80;padding:5px 10px;border-radius:5px;border:1px solid rgba(227,193,115,.4);background:rgba(6,14,10,.92);color:#e3c173;font-size:9px;white-space:nowrap;pointer-events:none}
 #adbStatus{white-space:pre-line}
+.protocol-modal{max-height:92vh;overflow-y:auto}
+#adbStatus{max-height:52vh;overflow-y:auto;user-select:text;overscroll-behavior:contain}
+.sandbox-fab{position:fixed;right:12px;bottom:12px;z-index:75;height:34px;padding:0 12px;border-radius:8px;border:1px solid rgba(227,193,115,.45);background:rgba(7,16,11,.94);color:#e3c173;font-size:9px;box-shadow:0 4px 14px rgba(0,0,0,.35)}
+.sandbox-result{padding:8px 18px 4px;color:#b9c9bd;font-size:10px;line-height:1.7;white-space:pre-wrap;max-height:52vh;overflow:auto}
+body.replay-mode .sandbox-fab{display:none!important}
