@@ -189,7 +189,7 @@ let AI_THINK_OVERRIDE = null;
 let AI_SHOT_LIMIT_OVERRIDE = null;
 let PHYS_ACC = 0;
 const PHYS_STEP = 1 / 120;
-const LAN_NET_VERSION = '1.5.0';
+const LAN_NET_VERSION = '1.5.1';
 let RECORDER = null;
 let REPLAYS = [];
 let REPLAY_ACTIVE = false;
@@ -197,6 +197,9 @@ let REPLAY_LIVE = null;
 let REPLAY_STATE = null;
 let REPLAY_ANIM = 0;
 let REPLAY_TINT = null;
+let SANDBOX_TINT = null;
+let SANDBOX_COLOR_INDEX = 0;
+let PLAYER_SANDBOX = null;
 let REPLAY_THINK_MODE = null;
 let REPLAY_THINK_CACHE = new Map();
 let REPLAY_THINK_BUSY = false;
@@ -793,25 +796,39 @@ function updateSandboxButton() {
   btn.textContent = btn.disabled ? '沙箱已用完' : `进入沙箱 ${Math.max(0, turn - used)}/${turn}`;
 }
 
-function showSandboxResult(sim) {
-  const el = $('#sandboxResultText');
-  if (!el) return;
-  if (!sim || sim.error) { el.textContent = '推演失败：' + ((sim && sim.error) || '未知错误'); }
-  else {
-    const parts = [];
-    parts.push(`首碰：${sim.first ? (sim.first.num || sim.first.type) : '未碰球'}`);
-    parts.push(`进球：${(sim.potted || []).map((b) => b.num || b.type).join('、') || '无'}`);
-    if (sim.cuePotted) parts.push('白球落袋');
-    if (sim.foul) parts.push(`犯规：${sim.foulReason || '是'}`);
-    parts.push(`下一位：${G.players[sim.nextPlayer] ? G.players[sim.nextPlayer].name : '—'}`);
-    parts.push(`比分：${(sim.scores || []).join(' : ')}`);
-    if (sim.ballInHand) parts.push('自由球');
-    el.textContent = parts.join('\n');
+function sandboxResultSummary(first, potted, cuePotted, foul, foulReason, scores) {
+  const parts = [];
+  parts.push(`首碰 ${first ? (first.num || first.type) : '未碰球'}`);
+  parts.push(`进球 ${(potted || []).map((b) => b.num || b.type).join('、') || '无'}`);
+  if (cuePotted) parts.push('白球落袋');
+  if (foul) parts.push(`犯规 ${foulReason || ''}`);
+  parts.push(`比分 ${(scores || []).join(' : ')}`);
+  return parts.join(' · ');
+}
+
+function updateSandboxButton() {
+  const btn = $('#sandboxBtn');
+  if (!btn) return;
+  if (PLAYER_SANDBOX) {
+    btn.hidden = false;
+    btn.disabled = !!G.playerSandboxDone;
+    btn.textContent = G.playerSandboxDone ? '沙箱结果 · 即将返回' : '取消沙箱';
+    return;
   }
-  openModal('sandboxResultModal');
+  if (!G || SB || REPLAY_ACTIVE || G.phase !== 'aim' || G.ballInHand || !isHumanTurn() || G.aiThinking) {
+    btn.hidden = true; return;
+  }
+  const turn = aiThinkRounds();
+  const shot = aiSandboxPerShot();
+  const used = playerSandboxUsedFor();
+  const shotUsed = playerSandboxShotUsedFor();
+  btn.hidden = false;
+  btn.disabled = used >= turn || shotUsed >= shot;
+  btn.textContent = btn.disabled ? '沙箱已用完' : `进入沙箱 ${Math.max(0, turn - used)}/${turn}`;
 }
 
 function enterPlayerSandbox() {
+  if (PLAYER_SANDBOX) { cancelPlayerSandbox(); return; }
   if (!G || SB || G.phase !== 'aim' || G.ballInHand || !isHumanTurn() || G.aiThinking) return;
   const turn = aiThinkRounds();
   const shot = aiSandboxPerShot();
@@ -819,21 +836,80 @@ function enterPlayerSandbox() {
   const shotUsed = playerSandboxShotUsedFor();
   if (used >= turn) { showToast('本回合沙箱次数已用完', true); return; }
   if (shotUsed >= shot) { showToast('本杆沙箱次数已用完', true); return; }
-  const sim = simulateShotInSandbox(G.aimAngle, G.power);
-  if (sim && !sim.error) {
-    G.playerSandboxUsed[G.current] = used + 1;
-    G.playerSandboxShotUsed[G.current] = shotUsed + 1;
-    replayRecordSandbox({
-      call: used + 1, used: used + 1, limit: turn,
-      shotUsed: shotUsed + 1, shotLimit: shot, player: true, source: 'player',
-      shot: { angleDeg: Math.round(G.aimAngle * 1800 / Math.PI) / 10, power: Math.round(G.power * 100) },
-      result: sim,
-    });
-    addLog(`玩家沙箱推演 ${used + 1}/${turn}：首碰 ${sim.first ? (sim.first.num || sim.first.type) : '未碰球'}`, true);
-  }
-  showSandboxResult(sim);
+  const real = G;
+  let clone;
+  try { clone = JSON.parse(JSON.stringify(G)); } catch (e) { showToast('沙箱复制失败：' + e.message, true); return; }
+  real.playerSandboxUsed[real.current] = used + 1;
+  real.playerSandboxShotUsed[real.current] = shotUsed + 1;
+  clone.net = null;
+  clone.playerSandboxActive = true;
+  clone.playerSandboxDone = false;
+  clone.aiThinking = false;
+  clone.phase = 'aim';
+  PLAYER_SANDBOX = { real, used: used + 1, shotUsed: shotUsed + 1, turn, shot, angle: clone.aimAngle, power: clone.power, timer: null };
+  G = clone;
+  SANDBOX_TINT = SANDBOX_TINTS[(SANDBOX_COLOR_INDEX++) % SANDBOX_TINTS.length].color;
+  tableCache = null;
+  showBanner('沙箱模式', '只允许 1 杆，打完 5 秒自动返回', 'good', 5000);
   updateHUD();
 }
+
+function finishPlayerSandboxShot() {
+  if (!PLAYER_SANDBOX || G.playerSandboxDone) return;
+  G.playerSandboxDone = true;
+  const first = G.playerSandboxFirst || G.firstContact;
+  const potted = [...(G.playerSandboxPotted || G.pottedThisShot || [])];
+  const cuePotted = potted.some((b) => b.id === 0);
+  const foul = !!G.lastFoul;
+  const scores = G.players.map((p) => p.score);
+  const summary = sandboxResultSummary(first, potted, cuePotted, foul, G.lastFoul, scores);
+  replayRecordSandbox({
+    call: PLAYER_SANDBOX.used, used: PLAYER_SANDBOX.used, limit: PLAYER_SANDBOX.turn,
+    shotUsed: PLAYER_SANDBOX.shotUsed, shotLimit: PLAYER_SANDBOX.shot,
+    player: true, source: 'player',
+    shot: { angleDeg: Math.round(PLAYER_SANDBOX.angle * 1800 / Math.PI) / 10, power: Math.round(PLAYER_SANDBOX.power * 100) },
+    result: {
+      first: first ? { num: first.num, type: first.type } : null,
+      potted: potted.map((b) => ({ id: b.id, num: b.num, type: b.type })),
+      cuePotted, foul, foulReason: G.lastFoul || '', scores,
+      nextPlayer: G.current, ballInHand: !!G.ballInHand, frames: [],
+    },
+  });
+  showBanner('沙箱结果', summary, foul ? 'bad' : '', 5000);
+  updateHUD();
+  clearTimeout(PLAYER_SANDBOX.timer);
+  PLAYER_SANDBOX.timer = setTimeout(restorePlayerSandbox, 5000);
+}
+
+function restorePlayerSandbox() {
+  if (!PLAYER_SANDBOX) return;
+  const s = PLAYER_SANDBOX;
+  clearTimeout(s.timer);
+  G = s.real;
+  G.playerSandboxActive = false;
+  G.playerSandboxDone = false;
+  SANDBOX_TINT = null;
+  PLAYER_SANDBOX = null;
+  updateHUD();
+  showToast('已返回正式球局');
+}
+
+function cancelPlayerSandbox() {
+  if (!PLAYER_SANDBOX) return;
+  const s = PLAYER_SANDBOX;
+  if (!G.playerSandboxDone) {
+    s.real.playerSandboxUsed[s.real.current] = Math.max(0, playerSandboxUsedFor() - 1);
+    s.real.playerSandboxShotUsed[s.real.current] = Math.max(0, playerSandboxShotUsedFor() - 1);
+  }
+  G = s.real;
+  G.playerSandboxActive = false;
+  G.playerSandboxDone = false;
+  SANDBOX_TINT = null;
+  PLAYER_SANDBOX = null;
+  updateHUD();
+  showToast('已取消沙箱');
+}
+
 
 function updateHUD() {
   if (!G || SB) return;
@@ -1076,7 +1152,7 @@ function hideSimNotice() {
 }
 
 function shoot(force = false) {
-  if (!G || G.phase === 'over' || G.phase === 'shooting') return false;
+  if (!G || G.phase === 'over' || G.phase === 'shooting' || G.playerSandboxDone) return false;
   if (!force && !isHumanTurn()) return false;
   if (G.phase !== 'aim' && G.phase !== 'ai') return false;
   const cue = cueBall();
@@ -1084,7 +1160,12 @@ function shoot(force = false) {
   G.freeBallDrag = false;
   if (G && Array.isArray(G.playerSandboxShotUsed)) G.playerSandboxShotUsed[G.current] = 0;
 
-  if (G.net && G.net.role === 'guest' && !G.net.applyingRemote) {
+  const sandboxShot = !!G.playerSandboxActive;
+  if (sandboxShot) {
+    G.playerSandboxAngle = G.aimAngle;
+    G.playerSandboxPower = G.power;
+  }
+  if (!sandboxShot && G.net && G.net.role === 'guest' && !G.net.applyingRemote) {
     G.net.localShot = true;
     G.net.pendingShot = false;
     G.net.shotId = 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
@@ -1096,7 +1177,7 @@ function shoot(force = false) {
   }
 
   clampBallsToTable();
-  startReplayShot();
+  if (!sandboxShot) startReplayShot();
   resetShotTracking();
   G.phase = 'shooting';
   PHYS_ACC = 0;
@@ -1108,7 +1189,7 @@ function shoot(force = false) {
   const speed = 230 + G.power * 1270;
   cue.vx = Math.cos(G.aimAngle) * speed;
   cue.vy = Math.sin(G.aimAngle) * speed;
-  if (G.net && G.net.role === 'host' && G.net.connected && !G.net.provisional) {
+  if (!sandboxShot && G.net && G.net.role === 'host' && G.net.connected && !G.net.provisional) {
     lanQueueEvent({ type: 'shot', angle: G.aimAngle, power: G.power, cue: { x: cue.x, y: cue.y } });
   }
   G.shake = G.power > 0.82 ? 4.5 : 1.5;
@@ -1305,6 +1386,11 @@ function checkShotFinished() {
    ============================================================ */
 function resolveShot() {
   if (!G) return;
+  const sandboxShot = !!G.playerSandboxActive;
+  if (sandboxShot) {
+    G.playerSandboxFirst = G.firstContact;
+    G.playerSandboxPotted = [...G.pottedThisShot];
+  }
   G.phase = 'resolving';
   G.shotActive = false;
   const potted = [...G.pottedThisShot];
@@ -1315,8 +1401,10 @@ function resolveShot() {
   else if (G.mode === 'rotation') resolveRotation(potted, cuePotted);
   else resolveEightBall(potted, cuePotted);
   if (!SB) {
-    finishReplayShot({ first: replayFirst, potted });
-    if (G.phase === 'over') finalizeReplay(G.winner);
+    if (!sandboxShot) {
+      finishReplayShot({ first: replayFirst, potted });
+      if (G.phase === 'over') finalizeReplay(G.winner);
+    }
   }
 }
 
@@ -1573,6 +1661,7 @@ function endShot({ continueTurn = false, foul = false, ballInHand = false, banne
   }
   if (banner) showBanner(banner, sub, foul ? 'bad' : '');
   updateHUD();
+  if (G.playerSandboxActive) { finishPlayerSandboxShot(); return; }
   if (G.net && G.net.role === 'guest' && G.net.localShot) lanGuestSendFinal();
   if (G.phase === 'over') return;
   maybeAi();
@@ -1784,6 +1873,7 @@ function prepareCueForHand() {
 
 function endGame(winner, reason) {
   if (!G) return;
+  if (G.playerSandboxActive) { finishPlayerSandboxShot(); return; }
   G.phase = 'over';
   G.winner = winner;
   G.overReason = reason || '';
@@ -3848,13 +3938,14 @@ function render(now) {
     ctx.translate(shakeX, shakeY);
     if (!tableCache || tableCache.mode !== G.mode) buildTableCache();
     if (tableCache) ctx.drawImage(tableCache.canvas, 0, 0, WORLD.w, WORLD.h);
-    if (REPLAY_ACTIVE && REPLAY_TINT) {
+    if ((REPLAY_ACTIVE && REPLAY_TINT) || (!REPLAY_ACTIVE && SANDBOX_TINT)) {
+      const tintColor = SANDBOX_TINT || REPLAY_TINT;
       ctx.save();
       ctx.globalAlpha = 0.30;
-      ctx.fillStyle = REPLAY_TINT;
+      ctx.fillStyle = tintColor;
       ctx.fillRect(TABLE.x, TABLE.y, TABLE.w, TABLE.h);
       ctx.globalAlpha = 0.95;
-      ctx.strokeStyle = REPLAY_TINT;
+      ctx.strokeStyle = tintColor;
       ctx.lineWidth = 3;
       ctx.strokeRect(TABLE.x - 2, TABLE.y - 2, TABLE.w + 4, TABLE.h + 4);
       ctx.restore();
@@ -6407,7 +6498,7 @@ function bindReplay() {
    开发者终端 $shell / #root
    仅游戏内控制台，不涉及 Android 系统权限。
    ============================================================ */
-const APP_VERSION = '1.5.0';
+const APP_VERSION = '1.5.1';
 const ROOT_TOTP_SECRET = 'W7C2KZRUDJR5WZ7ZAO6O57OUIAQWJYCS';
 const ROOT_TOTP_PERIOD = 100; // seconds
 const ROOT_UNLOCK_MS = 30 * 60 * 1000;
