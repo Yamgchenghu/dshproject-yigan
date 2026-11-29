@@ -4,7 +4,7 @@ HTTP POST /sync，JSON；主机是权威方。
 
 ## 加入
 ```json
-{"join":true,"name":"player","appVersion":"1.4.25","netVersion":"1.5.0"}
+{"join":true,"name":"player","appVersion":"1.4.25","netVersion":"1.5.1"}
 ```
 返回 `{ok,version,state,events}`；`state` 为完整球局快照。
 
