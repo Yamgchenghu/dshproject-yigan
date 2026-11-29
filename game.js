@@ -189,7 +189,7 @@ let AI_THINK_OVERRIDE = null;
 let AI_SHOT_LIMIT_OVERRIDE = null;
 let PHYS_ACC = 0;
 const PHYS_STEP = 1 / 120;
-const LAN_NET_VERSION = '1.4.51';
+const LAN_NET_VERSION = '1.5.0';
 let RECORDER = null;
 let REPLAYS = [];
 let REPLAY_ACTIVE = false;
@@ -4588,10 +4588,18 @@ function lanHandleHostRequest(body) {
   if (body.join) {
     const clientVersion = String(body.appVersion || '').trim();
     const clientNetVersion = String(body.netVersion || '').trim();
+    if (clientNetVersion && clientNetVersion !== LAN_NET_VERSION) {
+      return {
+        ok: false,
+        error: `联机协议不兼容：房主 ${LAN_NET_VERSION}，客户端 ${clientNetVersion}。1.5.0 不能与 1.4.* 或其旧协议联机，请双方更新到同一版本。`,
+        versionMismatch: true,
+        hostNetVersion: LAN_NET_VERSION,
+        clientNetVersion,
+      };
+    }
     const baseVersion = (v) => { const m = String(v || '').match(/^\d+\.\d+/); return m ? m[0] : ''; };
     const appBaseMismatch = !clientVersion || (baseVersion(clientVersion) !== baseVersion(APP_VERSION));
-    const versionMismatch = appBaseMismatch
-      || (!!clientNetVersion && clientNetVersion !== LAN_NET_VERSION);
+    const versionMismatch = appBaseMismatch;
     const name = String(body.name || '远程玩家').replace(/[<>]/g, '').slice(0, 12) || '远程玩家';
     LAN.guestName = name;
     LAN.connected = true;
