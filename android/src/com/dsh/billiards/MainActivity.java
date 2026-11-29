@@ -437,6 +437,8 @@ public class MainActivity extends Activity {
                     conn.setDoOutput(true);
                     conn.setRequestProperty("User-Agent", "YiganQingtai/1.0 Android");
                     conn.setRequestProperty("Accept-Encoding", "identity");
+                    if ("127.0.0.1".equals(u.getHost())) conn.setRequestProperty("Connection", "close");
+                    if ("127.0.0.1".equals(u.getHost())) conn.setRequestProperty("Connection", "close");
                     if (headers != null) {
                         for (String line : headers.split("\\n")) {
                             int i = line.indexOf(':');
@@ -500,6 +502,8 @@ public class MainActivity extends Activity {
                     conn.setReadTimeout(30000);
                     conn.setRequestProperty("User-Agent", "YiganQingtai/1.0 Android");
                     conn.setRequestProperty("Accept-Encoding", "identity");
+                    if ("127.0.0.1".equals(u.getHost())) conn.setRequestProperty("Connection", "close");
+                    if ("127.0.0.1".equals(u.getHost())) conn.setRequestProperty("Connection", "close");
                     if (headers != null) {
                         for (String line : headers.split("\\n")) {
                             int i = line.indexOf(':');
