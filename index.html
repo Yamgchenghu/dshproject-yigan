@@ -40,6 +40,9 @@
     <div class="hand-hint" id="handHint">拖动白球，放到合适的位置</div>
     <button class="free-ball-btn" id="freeBallBtn" hidden>摆白球</button>
     <div class="room-badge" id="roomBadge" hidden></div>
+    <div class="room-badge" id="adbLogBadge" hidden style="bottom:30px">ADB 日志</div>
+    <button class="sandbox-fab" id="sandboxBtn" hidden>进入沙箱</button>
+    <div class="sim-notice" id="simNotice" hidden>演算中 · 最终以回合方结果为准</div>
 
     <div class="cue-dock" id="cueDock" aria-label="球杆控制">
       <div class="dock-top">
@@ -141,7 +144,7 @@
 
     <div class="welcome-actions">
       <button class="primary" id="startGame">开始对局</button>
-      <button class="ghost" id="welcomeLan">局域网</button>
+      <button class="ghost" id="welcomeLan">多人联机</button>
       <button class="ghost" id="welcomeReplay">回放</button>
       <button class="ghost" id="welcomeImport">导入</button>
       <button class="ghost" id="welcomeSettings">设置</button>
@@ -159,7 +162,7 @@
       <button id="menuNew"><span>↻</span><b>重新开局</b><small>当前比分将清空</small></button>
       <button id="menuSettings"><span>⚙</span><b>设置</b><small>模式、对手与 API</small></button>
       <button id="menuRules"><span>?</span><b>玩法说明</b><small>八球与斯诺克规则</small></button>
-      <button id="menuLan"><span>⇄</span><b>局域网联机</b><small>开服或加入房间</small></button>
+      <button id="menuLan"><span>⇄</span><b>多人联机</b><small>选择联机协议</small></button>
       <button id="menuReplay" hidden><span>▶</span><b>回放</b><small>最近的对局</small></button>
       <button id="menuTerm" hidden><span>$</span><b>开发者终端</b><small>$shell · #root</small></button>
       <button id="menuExit"><span>⏻</span><b>退出游戏</b><small>关闭 App</small></button>
@@ -201,8 +204,8 @@
           </div>
         </div>
         <div class="field-row">
-          <label class="field"><span>沙箱</span><select id="setSandboxEnabled"><option value="1">开启</option><option value="0">关闭</option></select></label>
-          <label class="field"><span>每回合上限</span><select id="setSandboxLimit"><option value="">按难度</option><option value="0">0</option><option value="1">1</option><option value="3">3</option><option value="5">5</option><option value="10">10</option></select></label>
+          <label class="field"><span>单机沙箱</span><select id="setSandboxEnabled"><option value="1">开启</option><option value="0">关闭</option></select></label>
+          <label class="field"><span>固定额度</span><input value="每回合 5 / 每杆 3" disabled></label>
         </div>
       </section>
 
@@ -240,7 +243,7 @@
         <h3>关于</h3>
         <div class="about-row">
           <span>一杆清台</span>
-          <button type="button" id="versionTap" title="连续点击 7 次开启开发者模式">v1.4.25</button>
+          <button type="button" id="versionTap" title="连续点击 7 次开启开发者模式">v1.5.0</button>
           <span id="devState">开发者模式未开启</span>
         </div>
         <button type="button" id="devOpenTerm" class="ghost dev-open" hidden>打开 $shell</button>
@@ -295,6 +298,64 @@
   </div>
 </div>
 
+<div class="overlay" id="protocolModal">
+  <div class="modal protocol-modal">
+    <div class="modal-head"><div><div class="eyebrow">MULTIPLAYER</div><h2>选择联机方式</h2></div><button class="x" data-close="protocolModal">✕</button></div>
+    <div class="protocol-list">
+      <button data-proto="cross"><b>跨端联机</b><small>APK / 网页，PeerJS 配对码；需要互联网信令</small></button>
+      <button data-proto="lan"><b>局域网 / USB-C / 热点</b><small>Wi-Fi、USB 网络共享或手机热点，统一主机 IP 直连</small></button>
+      <button data-proto="bt"><b>蓝牙</b><small>APK↔APK，经典蓝牙 RFCOMM</small></button>
+      <button data-proto="adb"><b>ADB（USB）</b><small>APK→APK，本机做 ADB Host，另一台开 USB 调试</small></button>
+    </div>
+    <p class="protocol-note">HTML 版只能用跨端联机；USB/热点/蓝牙需要 APK。</p>
+  </div>
+</div>
+
+<div class="overlay" id="btModal">
+  <div class="modal protocol-modal">
+    <div class="modal-head"><div><div class="eyebrow">BLUETOOTH</div><h2>蓝牙联机</h2></div><button class="x" data-close="btModal">✕</button></div>
+    <div class="protocol-list">
+      <button id="btHostBtn"><b>作为房主</b><small>开启蓝牙房，等待另一台 APK 加入</small></button>
+      <div class="bt-status" id="btStatus">未连接</div>
+      <label class="field"><span>已配对设备</span><select id="btDevices"></select></label>
+      <div class="field-row">
+        <button class="ghost" id="btRefresh">刷新设备</button>
+        <button class="primary" id="btJoinBtn">连接并加入</button>
+      </div>
+      <button class="ghost" id="btSettings">打开系统蓝牙设置/配对</button>
+    </div>
+    <p class="protocol-note">需要双方先在系统蓝牙中配对；HTML 不支持蓝牙 Classic。</p>
+  </div>
+</div>
+
+<div class="overlay" id="versionWarnModal">
+  <div class="modal protocol-modal">
+    <div class="modal-head"><div><div class="eyebrow">VERSION</div><h2>版本不一致</h2></div><button class="x" data-close="versionWarnModal">✕</button></div>
+    <p class="protocol-note" id="versionWarnText"></p>
+    <div class="modal-actions"><button class="primary" data-close="versionWarnModal">知道了，继续</button></div>
+  </div>
+</div>
+
+<div class="overlay" id="adbModal">
+  <div class="modal protocol-modal">
+    <div class="modal-head"><div><div class="eyebrow">ADB USB</div><h2>ADB 连接另一台手机</h2></div><button class="x" data-close="adbModal">✕</button></div>
+    <div class="protocol-list">
+      <button id="adbConnectBtn"><b>本机作为 ADB Host</b><small>另一台先开服并开启 USB 调试；本机扫描 USB 并连接</small></button>
+      <div class="bt-status" id="adbStatus">未连接</div>
+      <button class="ghost" id="adbJoinBtn">ADB 通了，加入 127.0.0.1:8765</button>
+    </div>
+    <p class="protocol-note">手机 B 做 ADB Host，手机 A 做房主。A 必须开启 USB 调试并允许授权；B 需要 USB Host/OTG。APK→APK，不经电脑。</p>
+  </div>
+</div>
+
+<div class="overlay" id="sandboxResultModal">
+  <div class="modal protocol-modal">
+    <div class="modal-head"><div><div class="eyebrow">PLAYER SANDBOX</div><h2>沙箱推演</h2></div><button class="x" data-close="sandboxResultModal">✕</button></div>
+    <div class="sandbox-result" id="sandboxResultText"></div>
+    <div class="modal-actions"><button class="primary" data-close="sandboxResultModal">返回击球</button></div>
+  </div>
+</div>
+
 <!-- 局域网联机 -->
 <div class="overlay" id="lanModal">
   <div class="modal lan">
@@ -307,9 +368,22 @@
       <button data-lan-tab="join">加入</button>
     </div>
     <label class="lan-web-toggle"><input type="checkbox" id="lanWebMode"><i></i><span>跨端联机（网页 / APK，PeerJS 配对码）</span></label>
+    <div class="offline-links">
+      <button type="button" id="openUsbNet">USB-C 网络共享设置</button>
+      <button type="button" id="openHotspot">Wi-Fi 热点设置</button>
+      <button type="button" id="openLocalHotspot">仅局域网热点</button>
+    </div>
+    <div class="offline-note">无网联机：USB 网络共享/局域网/仅局域网热点统一走主机 IP；USB 裸数据接口已移除。</div>
+    <div class="local-hotspot-info" id="localHotspotInfo" hidden></div>
     <div class="lan-scroll">
       <section data-lan-pane="host">
         <p class="lan-lead">同一 Wi-Fi 下开一个房间，朋友输入地址加入。房主先手。</p>
+        <div class="field-row" id="lanSandboxRow">
+          <label class="field"><span>沙箱</span><select id="lanSandboxEnabled"><option value="1">开启</option><option value="0">关闭</option></select></label>
+          <label class="field"><span>每回合</span><select id="lanSandboxTurn"><option>0</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select></label>
+          <label class="field"><span>每杆</span><select id="lanSandboxShot"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select></label>
+        </div>
+        <div class="offline-note" id="lanSandboxNote">房主配置：默认每回合 5 / 每杆 3</div>
         <div class="field-row lan-start-row" id="lanPortRow">
           <label class="field"><span>端口</span><input id="lanPort" type="number" inputmode="numeric" value="8765" min="1024" max="65535"></label>
           <button id="lanHostBtn" class="primary">开启服务器</button>
@@ -321,6 +395,8 @@
       </section>
       <section data-lan-pane="join" hidden>
         <p class="lan-lead">输入房主屏幕上显示的地址。</p>
+        <button id="lanDiscover" class="ghost">自动发现主机（不用输 IP）</button>
+        <div class="lan-status" id="lanDiscoverStatus">未检测</div>
         <label class="field"><span id="lanJoinLabel">主机地址</span><input id="lanJoinAddr" placeholder="192.168.1.10:8765" autocomplete="off" spellcheck="false"></label>
         <label class="field"><span>你的名字</span><input id="lanJoinName" value="远程玩家" maxlength="12" autocomplete="off"></label>
         <button id="lanJoinBtn" class="primary">连接服务器</button>
