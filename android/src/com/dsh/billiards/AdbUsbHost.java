@@ -15,6 +15,8 @@ import android.hardware.usb.UsbManager;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.PowerManager;
+import android.view.WindowManager;
 import android.util.Base64;
 
 import org.json.JSONObject;
@@ -74,6 +76,7 @@ public class AdbUsbHost {
     private int generation = 0;
     private final StringBuilder diag = new StringBuilder();
     private final Handler handler = new Handler(Looper.getMainLooper());
+    private PowerManager.WakeLock wakeLock;
     private UsbDevice pendingDevice;
     private final BroadcastReceiver receiver;
 
@@ -98,6 +101,7 @@ public class AdbUsbHost {
 
     public synchronized String start() {
         if (running) return status();
+        keepAwake();
         if ("permission".equals(state) || "auth".equals(state)) return status();
         UsbDevice dev = findAdbDevice();
         if (dev == null) { fail("未检测到 ADB USB 设备：请在另一台手机开启 USB 调试，并确认数据线/OTG 角色"); return status(); }
@@ -119,6 +123,7 @@ public class AdbUsbHost {
     public synchronized void stop() {
         running = false;
         closeTransport();
+        releaseAwake();
         state = "idle"; message = "已停止";
         notifyJs();
     }
@@ -145,7 +150,28 @@ public class AdbUsbHost {
     private void fail(String msg) {
         state = "error"; message = msg; running = false;
         closeTransport();
+        releaseAwake();
         notifyJs();
+    }
+
+    private void keepAwake() {
+        try {
+            handler.post(() -> {
+                try { activity.getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); } catch (Exception ignored) {}
+            });
+            PowerManager pm = (PowerManager) activity.getSystemService(Context.POWER_SERVICE);
+            if (pm != null) {
+                wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "yigan:adb-usb");
+                wakeLock.setReferenceCounted(false);
+                wakeLock.acquire(30 * 60 * 1000L);
+            }
+        } catch (Exception ignored) {}
+    }
+
+    private void releaseAwake() {
+        try { if (wakeLock != null) wakeLock.release(); } catch (Exception ignored) {}
+        wakeLock = null;
+        try { handler.post(() -> { try { activity.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); } catch (Exception ignored) {} }); } catch (Exception ignored) {}
     }
 
     private void closeTransport() {
@@ -233,14 +259,35 @@ public class AdbUsbHost {
                     log("CNXN connected");
                     startProxy();
                     notifyJs();
+                    new Thread(() -> {
+                        try {
+                            openStream();
+                            log("ADB stream tcp:8765 open");
+                        } catch (Exception e) {
+                            log("ADB open stream failed: " + e.getMessage());
+                        }
+                    }, "yigan-adb-open").start();
                 } else if (cmd == A_OKAY) {
-                    if (a0 != 0) activeRemote = a0;
-                    if (openLatch != null) openLatch.countDown();
+                    if (a1 == activeLocal) {
+                        if (a0 != 0) activeRemote = a0;
+                        if (openLatch != null) openLatch.countDown();
+                    } else {
+                        log("ignore OKAY local=" + a1 + " active=" + activeLocal);
+                    }
                 } else if (cmd == A_WRTE) {
-                    if (data.length > 0) incoming.offer(data);
-                    send(A_OKAY, a1, a0, null);
+                    if (a1 != activeLocal) {
+                        log("ignore WRTE local=" + a1 + " active=" + activeLocal);
+                    } else {
+                        if (data.length > 0) incoming.offer(data);
+                        send(A_OKAY, a1, a0, null);
+                    }
                 } else if (cmd == A_CLSE) {
-                    incoming.offer(new byte[0]);
+                    if (a1 != activeLocal) {
+                        log("ignore CLSE local=" + a1 + " active=" + activeLocal);
+                    } else {
+                        activeRemote = 0;
+                        incoming.offer(new byte[0]);
+                    }
                 }
             }
         } catch (Exception ignored) {
@@ -384,6 +431,7 @@ public class AdbUsbHost {
 
     private void startProxy() {
         if (proxy != null) return;
+        log("start local proxy");
         proxy = new Thread(() -> {
             try {
                 proxyServer = new ServerSocket(PORT, 8, InetAddress.getByName("127.0.0.1"));
@@ -391,12 +439,13 @@ public class AdbUsbHost {
                     Socket s = proxyServer.accept();
                     handleHttp(s);
                 }
-            } catch (Exception ignored) {}
+            } catch (Exception e) { log("proxy error " + e.getMessage()); }
         }, "yigan-adb-proxy");
         proxy.setDaemon(true); proxy.start();
     }
 
     private synchronized void openStream() throws Exception {
+        log("open stream tcp:8765 active=" + activeRemote);
         if (activeRemote != 0) return;
         int local = ++nextLocal;
         activeLocal = local; activeRemote = 0;
@@ -404,12 +453,14 @@ public class AdbUsbHost {
         byte[] svc = ("tcp:" + PORT + "\0").getBytes("UTF-8");
         send(A_OPEN, local, 0, svc);
         if (!openLatch.await(10, TimeUnit.SECONDS)) throw new Exception("ADB OPEN 超时");
+        log("stream remote=" + activeRemote);
         openLatch = null;
         if (activeRemote == 0) throw new Exception("ADB 服务未打开");
     }
 
     private void handleHttp(Socket s) {
         try {
+            log("local http accepted");
             openStream();
             InputStream in = s.getInputStream();
             OutputStream out = s.getOutputStream();
@@ -427,9 +478,12 @@ public class AdbUsbHost {
             byte[] buf = new byte[2048];
             int n;
             while ((n = in.read(buf)) > 0) send(A_WRTE, activeLocal, activeRemote, java.util.Arrays.copyOf(buf, n));
-            send(A_CLSE, activeLocal, activeRemote, null);
-            activeRemote = 0;
+            // HTTP clients may half-close the request side; do not close the ADB
+            // stream before the response arrives.
+            try { s.shutdownOutput(); } catch (Exception ignored) {}
+            try { t.join(15000); } catch (Exception ignored) {}
         } catch (Exception e) {
+            log("http proxy error " + e.getMessage());
             try { s.close(); } catch (Exception ignored) {}
         }
     }
