@@ -38,18 +38,54 @@ public partial class MainWindow : Window
         Closing += (_, _) => { try { _bridge?.Shutdown(); } catch { } };
     }
 
+    /// <summary>强制走浏览器模式（诊断用：模拟没有 WebView2 的目标机）。</summary>
+    public bool ForceBrowserMode { get; set; }
+
     private async void OnLoaded(object sender, RoutedEventArgs e)
     {
+        try { System.IO.File.AppendAllText(@"C:\work\onload.log", "OnLoaded 进入, ForceBrowserMode=" + ForceBrowserMode + "\r\n"); } catch { }
         try
         {
             _webRoot = WebAssets.Prepare();
+
+            // 提前创建 Bridge：浏览器模式不走 WebView2 初始化，但局域网开服/发现/设置
+            // 都由 Bridge 提供，所以它不能只在 WebView2 分支里创建。
+            if (_bridge == null)
+            {
+                _bridge = new Bridge(this);
+                _bridge.SetSink(PostScript);
+            }
+
+            // 诊断/回退：直接走浏览器模式，不初始化 WebView2
+            if (ForceBrowserMode) throw new InvalidOperationException("--browsermode：强制使用浏览器模式");
             var udf = Path.Combine(Paths.DataDir, "WebView2");
             Directory.CreateDirectory(udf);
-            var env = await CoreWebView2Environment.CreateAsync(null, udf, new CoreWebView2EnvironmentOptions
+
+            // 浏览器内核定位顺序（目标机可能无网络、也没装 WebView2 Runtime）：
+            //   1) 系统安装的 WebView2 Runtime（首选，最标准）
+            //   2) 同目录下随程序分发的 WebView2 内核（便携包）
+            //   3) 系统自带 Edge 浏览器的内核（Win10/11 预装，无需联网即可用）
+            CoreWebView2Environment env = null;
+            Exception lastError = null;
+            foreach (var folder in WebView2Locator.CandidateFolders())
             {
-                AdditionalBrowserArguments = "--disable-features=msWebOOUI,msPdfOOUI --autoplay-policy=no-user-gesture-required",
-                Language = "zh-CN",
-            });
+                try
+                {
+                    env = await CoreWebView2Environment.CreateAsync(folder, udf, new CoreWebView2EnvironmentOptions
+                    {
+                        AdditionalBrowserArguments = "--disable-features=msWebOOUI,msPdfOOUI --autoplay-policy=no-user-gesture-required",
+                        Language = "zh-CN",
+                    });
+                    if (env != null) break;
+                }
+                catch (Exception ex)
+                {
+                    lastError = ex;
+                    env = null;
+                }
+            }
+            if (env == null)
+                throw lastError ?? new InvalidOperationException("未找到可用的浏览器内核");
             await _web.EnsureCoreWebView2Async(env);
 
             var core = _web.CoreWebView2;
@@ -64,8 +100,7 @@ public partial class MainWindow : Window
             s.IsGeneralAutofillEnabled = false;
             s.IsWebMessageEnabled = true;
 
-            _bridge = new Bridge(this);
-            _bridge.SetSink(PostScript);
+            if (_bridge == null) { _bridge = new Bridge(this); _bridge.SetSink(PostScript); }
             core.AddHostObjectToScript("bridge", _bridge);
             await core.AddScriptToExecuteOnDocumentCreatedAsync(NativeShim.Script);
 
@@ -94,12 +129,37 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            MessageBox.Show("无法启动游戏界面：\n" + ex.Message + "\n\n请确认已安装 Microsoft Edge WebView2 运行时。",
-                "一杆清台 EXE", MessageBoxButton.OK, MessageBoxImage.Error);
+            // 没有 WebView2（或内核加载失败）时自动改用系统浏览器，
+            // 由本地服务提供页面 + 局域网代理，功能与 WebView2 模式一致。
+            var browser = BrowserMode.FindUsable();
+            if (browser != null)
+            {
+                bool ok = BrowserMode.Start(_webRoot, _bridge, () =>
+                {
+                    try { Dispatcher.Invoke(() => Application.Current.Shutdown(0)); } catch { }
+                });
+                if (ok)
+                {
+                    // 浏览器窗口已经接管界面，本窗口隐藏即可（进程要留着做代理）
+                    try { Hide(); } catch { }
+                    return;
+                }
+            }
+
+            // 连浏览器也没有：给出离线可操作的说明
+            if (!WebView2Locator.SystemRuntimePresent() && !WebView2Locator.LocalRuntimePresent())
+            {
+                MessageBox.Show(WebView2Locator.MissingRuntimeHelp() + "\n\n" + BrowserMode.MissingBrowserHelp(),
+                    "一杆清台 EXE —— 缺少运行环境", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+            else
+            {
+                MessageBox.Show("无法启动游戏界面：\n" + ex.Message,
+                    "一杆清台 EXE", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
             Application.Current.Shutdown(1);
         }
     }
-
     public void PostScript(string script)
     {
         Dispatcher.BeginInvoke(new Action(() =>

@@ -67,7 +67,8 @@ public static class PairTest
                         string name = bd.RootElement.TryGetProperty("name", out var n) ? n.GetString() : "?";
                         string netv = bd.RootElement.TryGetProperty("netVersion", out var nv) ? nv.GetString() : "";
                         log.Add("join:" + name + ":" + netv);
-                        reply = netv == "yigan-lan-3"
+                        // 协议版本跟 Program.NetVersion 走，避免上游改 LAN_NET_VERSION 后测试假失败
+                        reply = netv == Program.NetVersion
                             ? "{\"ok\":true,\"player\":1,\"version\":1,\"state\":{\"mode\":\"8ball\",\"balls\":[],\"phase\":\"aim\"}}"
                             : "{\"ok\":false,\"error\":\"协议不一致\"}";
                     }

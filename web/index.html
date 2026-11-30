@@ -40,6 +40,8 @@
     <div class="hand-hint" id="handHint">拖动白球，放到合适的位置</div>
     <button class="free-ball-btn" id="freeBallBtn" hidden>摆白球</button>
     <div class="room-badge" id="roomBadge" hidden></div>
+    <div class="room-badge" id="adbLogBadge" hidden style="bottom:30px">ADB 日志</div>
+    <button class="sandbox-fab" id="sandboxBtn" hidden>进入沙箱</button>
     <div class="sim-notice" id="simNotice" hidden>演算中 · 最终以回合方结果为准</div>
 
     <div class="cue-dock" id="cueDock" aria-label="球杆控制">
@@ -202,8 +204,8 @@
           </div>
         </div>
         <div class="field-row">
-          <label class="field"><span>沙箱</span><select id="setSandboxEnabled"><option value="1">开启</option><option value="0">关闭</option></select></label>
-          <label class="field"><span>每回合上限</span><select id="setSandboxLimit"><option value="">按难度</option><option value="0">0</option><option value="1">1</option><option value="3">3</option><option value="5">5</option><option value="10">10</option></select></label>
+          <label class="field"><span>单机沙箱</span><select id="setSandboxEnabled"><option value="1">开启</option><option value="0">关闭</option></select></label>
+          <label class="field"><span>固定额度</span><input value="每回合 5 / 每杆 3" disabled></label>
         </div>
       </section>
 
@@ -241,7 +243,7 @@
         <h3>关于</h3>
         <div class="about-row">
           <span>一杆清台</span>
-          <button type="button" id="versionTap" title="连续点击 7 次开启开发者模式">v1.4.51</button>
+          <button type="button" id="versionTap" title="连续点击 7 次开启开发者模式">v1.5.1</button>
           <span id="devState">开发者模式未开启</span>
         </div>
         <button type="button" id="devOpenTerm" class="ghost dev-open" hidden>打开 $shell</button>
@@ -346,6 +348,14 @@
   </div>
 </div>
 
+<div class="overlay" id="sandboxResultModal">
+  <div class="modal protocol-modal">
+    <div class="modal-head"><div><div class="eyebrow">PLAYER SANDBOX</div><h2>沙箱推演</h2></div><button class="x" data-close="sandboxResultModal">✕</button></div>
+    <div class="sandbox-result" id="sandboxResultText"></div>
+    <div class="modal-actions"><button class="primary" data-close="sandboxResultModal">返回击球</button></div>
+  </div>
+</div>
+
 <!-- 局域网联机 -->
 <div class="overlay" id="lanModal">
   <div class="modal lan">
@@ -368,6 +378,12 @@
     <div class="lan-scroll">
       <section data-lan-pane="host">
         <p class="lan-lead">同一 Wi-Fi 下开一个房间，朋友输入地址加入。房主先手。</p>
+        <div class="field-row" id="lanSandboxRow">
+          <label class="field"><span>沙箱</span><select id="lanSandboxEnabled"><option value="1">开启</option><option value="0">关闭</option></select></label>
+          <label class="field"><span>每回合</span><select id="lanSandboxTurn"><option>0</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select></label>
+          <label class="field"><span>每杆</span><select id="lanSandboxShot"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select></label>
+        </div>
+        <div class="offline-note" id="lanSandboxNote">房主配置：默认每回合 5 / 每杆 3</div>
         <div class="field-row lan-start-row" id="lanPortRow">
           <label class="field"><span>端口</span><input id="lanPort" type="number" inputmode="numeric" value="8765" min="1024" max="65535"></label>
           <button id="lanHostBtn" class="primary">开启服务器</button>

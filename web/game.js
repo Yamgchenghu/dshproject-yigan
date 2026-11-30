@@ -93,6 +93,8 @@ const DEFAULT_SETTINGS = {
   freeBallLocal: false,
   sandboxEnabled: true,
   sandboxLimit: null,
+  sandboxTurn: 5,
+  sandboxShot: 3,
   developer: false,
   modelCache: {},
   aiProfiles: [],
@@ -184,9 +186,10 @@ let noisePattern = null;
 let bannerTimer = 0, toastTimer = 0, aiTimer = 0, aiToken = 0;
 let SB = false;
 let AI_THINK_OVERRIDE = null;
+let AI_SHOT_LIMIT_OVERRIDE = null;
 let PHYS_ACC = 0;
 const PHYS_STEP = 1 / 120;
-const LAN_NET_VERSION = 'yigan-lan-3';
+const LAN_NET_VERSION = '1.5.1';
 let RECORDER = null;
 let REPLAYS = [];
 let REPLAY_ACTIVE = false;
@@ -194,6 +197,9 @@ let REPLAY_LIVE = null;
 let REPLAY_STATE = null;
 let REPLAY_ANIM = 0;
 let REPLAY_TINT = null;
+let SANDBOX_TINT = null;
+let SANDBOX_COLOR_INDEX = 0;
+let PLAYER_SANDBOX = null;
 let REPLAY_THINK_MODE = null;
 let REPLAY_THINK_CACHE = new Map();
 let REPLAY_THINK_BUSY = false;
@@ -669,7 +675,10 @@ function newGame(opts = {}) {
     shellAI: { 0: null, 1: null },
     aiLevel: { 0: seats[0].difficulty || S.difficulty, 1: seats[1].difficulty || S.difficulty },
     aiThinkLimit: AI_THINK_OVERRIDE,
+    aiShotThinkLimit: AI_SHOT_LIMIT_OVERRIDE,
     aiSandboxUsed: [0, 0],
+    playerSandboxUsed: [0, 0],
+    playerSandboxShotUsed: [0, 0],
     apiConnFailures: [0, 0],
     apiRespFailures: [0, 0],
     apiFailureLog: [[], []],
@@ -763,6 +772,144 @@ function ballOnLabel() {
 function cnColor(c) {
   return { yellow: '黄球', green: '绿球', brown: '咖啡球', blue: '蓝球', pink: '粉球', black: '黑球' }[c] || c;
 }
+
+function playerSandboxUsedFor(p = G ? G.current : 0) {
+  return Array.isArray(G && G.playerSandboxUsed) ? (G.playerSandboxUsed[p] || 0) : 0;
+}
+
+function playerSandboxShotUsedFor(p = G ? G.current : 0) {
+  return Array.isArray(G && G.playerSandboxShotUsed) ? (G.playerSandboxShotUsed[p] || 0) : 0;
+}
+
+function updateSandboxButton() {
+  const btn = $('#sandboxBtn');
+  if (!btn) return;
+  if (!G || SB || REPLAY_ACTIVE || G.phase !== 'aim' || G.ballInHand || !isHumanTurn() || G.aiThinking) {
+    btn.hidden = true; return;
+  }
+  const turn = aiThinkRounds();
+  const shot = aiSandboxPerShot();
+  const used = playerSandboxUsedFor();
+  const shotUsed = playerSandboxShotUsedFor();
+  btn.hidden = false;
+  btn.disabled = used >= turn || shotUsed >= shot;
+  btn.textContent = btn.disabled ? '沙箱已用完' : `进入沙箱 ${Math.max(0, turn - used)}/${turn}`;
+}
+
+function sandboxResultSummary(first, potted, cuePotted, foul, foulReason, scores) {
+  const parts = [];
+  parts.push(`首碰 ${first ? (first.num || first.type) : '未碰球'}`);
+  parts.push(`进球 ${(potted || []).map((b) => b.num || b.type).join('、') || '无'}`);
+  if (cuePotted) parts.push('白球落袋');
+  if (foul) parts.push(`犯规 ${foulReason || ''}`);
+  parts.push(`比分 ${(scores || []).join(' : ')}`);
+  return parts.join(' · ');
+}
+
+function updateSandboxButton() {
+  const btn = $('#sandboxBtn');
+  if (!btn) return;
+  if (PLAYER_SANDBOX) {
+    btn.hidden = false;
+    btn.disabled = !!G.playerSandboxDone;
+    btn.textContent = G.playerSandboxDone ? '沙箱结果 · 即将返回' : '取消沙箱';
+    return;
+  }
+  if (!G || SB || REPLAY_ACTIVE || G.phase !== 'aim' || G.ballInHand || !isHumanTurn() || G.aiThinking) {
+    btn.hidden = true; return;
+  }
+  const turn = aiThinkRounds();
+  const shot = aiSandboxPerShot();
+  const used = playerSandboxUsedFor();
+  const shotUsed = playerSandboxShotUsedFor();
+  btn.hidden = false;
+  btn.disabled = used >= turn || shotUsed >= shot;
+  btn.textContent = btn.disabled ? '沙箱已用完' : `进入沙箱 ${Math.max(0, turn - used)}/${turn}`;
+}
+
+function enterPlayerSandbox() {
+  if (PLAYER_SANDBOX) { cancelPlayerSandbox(); return; }
+  if (!G || SB || G.phase !== 'aim' || G.ballInHand || !isHumanTurn() || G.aiThinking) return;
+  const turn = aiThinkRounds();
+  const shot = aiSandboxPerShot();
+  const used = playerSandboxUsedFor();
+  const shotUsed = playerSandboxShotUsedFor();
+  if (used >= turn) { showToast('本回合沙箱次数已用完', true); return; }
+  if (shotUsed >= shot) { showToast('本杆沙箱次数已用完', true); return; }
+  const real = G;
+  let clone;
+  try { clone = JSON.parse(JSON.stringify(G)); } catch (e) { showToast('沙箱复制失败：' + e.message, true); return; }
+  real.playerSandboxUsed[real.current] = used + 1;
+  real.playerSandboxShotUsed[real.current] = shotUsed + 1;
+  clone.net = null;
+  clone.playerSandboxActive = true;
+  clone.playerSandboxDone = false;
+  clone.aiThinking = false;
+  clone.phase = 'aim';
+  PLAYER_SANDBOX = { real, used: used + 1, shotUsed: shotUsed + 1, turn, shot, angle: clone.aimAngle, power: clone.power, timer: null };
+  G = clone;
+  SANDBOX_TINT = SANDBOX_TINTS[(SANDBOX_COLOR_INDEX++) % SANDBOX_TINTS.length].color;
+  tableCache = null;
+  showBanner('沙箱模式', '只允许 1 杆，打完 5 秒自动返回', 'good', 5000);
+  updateHUD();
+}
+
+function finishPlayerSandboxShot() {
+  if (!PLAYER_SANDBOX || G.playerSandboxDone) return;
+  G.playerSandboxDone = true;
+  const first = G.playerSandboxFirst || G.firstContact;
+  const potted = [...(G.playerSandboxPotted || G.pottedThisShot || [])];
+  const cuePotted = potted.some((b) => b.id === 0);
+  const foul = !!G.lastFoul;
+  const scores = G.players.map((p) => p.score);
+  const summary = sandboxResultSummary(first, potted, cuePotted, foul, G.lastFoul, scores);
+  replayRecordSandbox({
+    call: PLAYER_SANDBOX.used, used: PLAYER_SANDBOX.used, limit: PLAYER_SANDBOX.turn,
+    shotUsed: PLAYER_SANDBOX.shotUsed, shotLimit: PLAYER_SANDBOX.shot,
+    player: true, source: 'player',
+    shot: { angleDeg: Math.round(PLAYER_SANDBOX.angle * 1800 / Math.PI) / 10, power: Math.round(PLAYER_SANDBOX.power * 100) },
+    result: {
+      first: first ? { num: first.num, type: first.type } : null,
+      potted: potted.map((b) => ({ id: b.id, num: b.num, type: b.type })),
+      cuePotted, foul, foulReason: G.lastFoul || '', scores,
+      nextPlayer: G.current, ballInHand: !!G.ballInHand, frames: [],
+    },
+  });
+  showBanner('沙箱结果', summary, foul ? 'bad' : '', 5000);
+  updateHUD();
+  clearTimeout(PLAYER_SANDBOX.timer);
+  PLAYER_SANDBOX.timer = setTimeout(restorePlayerSandbox, 5000);
+}
+
+function restorePlayerSandbox() {
+  if (!PLAYER_SANDBOX) return;
+  const s = PLAYER_SANDBOX;
+  clearTimeout(s.timer);
+  G = s.real;
+  G.playerSandboxActive = false;
+  G.playerSandboxDone = false;
+  SANDBOX_TINT = null;
+  PLAYER_SANDBOX = null;
+  updateHUD();
+  showToast('已返回正式球局');
+}
+
+function cancelPlayerSandbox() {
+  if (!PLAYER_SANDBOX) return;
+  const s = PLAYER_SANDBOX;
+  if (!G.playerSandboxDone) {
+    s.real.playerSandboxUsed[s.real.current] = Math.max(0, playerSandboxUsedFor() - 1);
+    s.real.playerSandboxShotUsed[s.real.current] = Math.max(0, playerSandboxShotUsedFor() - 1);
+  }
+  G = s.real;
+  G.playerSandboxActive = false;
+  G.playerSandboxDone = false;
+  SANDBOX_TINT = null;
+  PLAYER_SANDBOX = null;
+  updateHUD();
+  showToast('已取消沙箱');
+}
+
 
 function updateHUD() {
   if (!G || SB) return;
@@ -877,6 +1024,7 @@ function updateHUD() {
     updatePowerUI();
     updateCueDock();
   }
+  updateSandboxButton();
   renderLog();
   renderAiBadge();
   updateCueDock();
@@ -1004,14 +1152,20 @@ function hideSimNotice() {
 }
 
 function shoot(force = false) {
-  if (!G || G.phase === 'over' || G.phase === 'shooting') return false;
+  if (!G || G.phase === 'over' || G.phase === 'shooting' || G.playerSandboxDone) return false;
   if (!force && !isHumanTurn()) return false;
   if (G.phase !== 'aim' && G.phase !== 'ai') return false;
   const cue = cueBall();
   if (!cue || !cue.active || G.ballInHand) return false;
   G.freeBallDrag = false;
+  if (G && Array.isArray(G.playerSandboxShotUsed)) G.playerSandboxShotUsed[G.current] = 0;
 
-  if (G.net && G.net.role === 'guest' && !G.net.applyingRemote) {
+  const sandboxShot = !!G.playerSandboxActive;
+  if (sandboxShot) {
+    G.playerSandboxAngle = G.aimAngle;
+    G.playerSandboxPower = G.power;
+  }
+  if (!sandboxShot && G.net && G.net.role === 'guest' && !G.net.applyingRemote) {
     G.net.localShot = true;
     G.net.pendingShot = false;
     G.net.shotId = 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
@@ -1023,7 +1177,7 @@ function shoot(force = false) {
   }
 
   clampBallsToTable();
-  startReplayShot();
+  if (!sandboxShot) startReplayShot();
   resetShotTracking();
   G.phase = 'shooting';
   PHYS_ACC = 0;
@@ -1035,7 +1189,7 @@ function shoot(force = false) {
   const speed = 230 + G.power * 1270;
   cue.vx = Math.cos(G.aimAngle) * speed;
   cue.vy = Math.sin(G.aimAngle) * speed;
-  if (G.net && G.net.role === 'host' && G.net.connected && !G.net.provisional) {
+  if (!sandboxShot && G.net && G.net.role === 'host' && G.net.connected && !G.net.provisional) {
     lanQueueEvent({ type: 'shot', angle: G.aimAngle, power: G.power, cue: { x: cue.x, y: cue.y } });
   }
   G.shake = G.power > 0.82 ? 4.5 : 1.5;
@@ -1232,6 +1386,11 @@ function checkShotFinished() {
    ============================================================ */
 function resolveShot() {
   if (!G) return;
+  const sandboxShot = !!G.playerSandboxActive;
+  if (sandboxShot) {
+    G.playerSandboxFirst = G.firstContact;
+    G.playerSandboxPotted = [...G.pottedThisShot];
+  }
   G.phase = 'resolving';
   G.shotActive = false;
   const potted = [...G.pottedThisShot];
@@ -1242,8 +1401,10 @@ function resolveShot() {
   else if (G.mode === 'rotation') resolveRotation(potted, cuePotted);
   else resolveEightBall(potted, cuePotted);
   if (!SB) {
-    finishReplayShot({ first: replayFirst, potted });
-    if (G.phase === 'over') finalizeReplay(G.winner);
+    if (!sandboxShot) {
+      finishReplayShot({ first: replayFirst, potted });
+      if (G.phase === 'over') finalizeReplay(G.winner);
+    }
   }
 }
 
@@ -1465,6 +1626,10 @@ function endShot({ continueTurn = false, foul = false, ballInHand = false, banne
     // Sandbox budget is per turn: reset only when this player starts a new turn.
     if (Array.isArray(G.aiSandboxUsed)) G.aiSandboxUsed[opp] = 0;
     else G.aiSandboxUsed = 0;
+    if (Array.isArray(G.playerSandboxUsed)) G.playerSandboxUsed[opp] = 0;
+    else G.playerSandboxUsed = 0;
+    if (Array.isArray(G.playerSandboxShotUsed)) G.playerSandboxShotUsed[opp] = 0;
+    else G.playerSandboxShotUsed = 0;
     if (Array.isArray(G.apiConnFailures)) G.apiConnFailures[opp] = 0;
     else G.apiConnFailures = 0;
     if (Array.isArray(G.apiRespFailures)) G.apiRespFailures[opp] = 0;
@@ -1496,6 +1661,7 @@ function endShot({ continueTurn = false, foul = false, ballInHand = false, banne
   }
   if (banner) showBanner(banner, sub, foul ? 'bad' : '');
   updateHUD();
+  if (G.playerSandboxActive) { finishPlayerSandboxShot(); return; }
   if (G.net && G.net.role === 'guest' && G.net.localShot) lanGuestSendFinal();
   if (G.phase === 'over') return;
   maybeAi();
@@ -1707,6 +1873,7 @@ function prepareCueForHand() {
 
 function endGame(winner, reason) {
   if (!G) return;
+  if (G.playerSandboxActive) { finishPlayerSandboxShot(); return; }
   G.phase = 'over';
   G.winner = winner;
   G.overReason = reason || '';
@@ -2243,14 +2410,16 @@ function simulateSandboxProposal(proposal) {
 
 async function askModelWithSandbox(cands, profile = null, thinkLevel = null, apiFailureLog = []) {
   const limit = aiThinkRounds();
+  const shotLimit = Math.max(0, Math.min(aiSandboxPerShot(), limit));
   const feedback = [];
+  let shotUsed = 0;
   let used = aiSandboxUsedFor(G.current);
   let best = null;
   let reason = '';
   let warned = false;
   const maxCalls = limit + 3;
   for (let call = 0; call < maxCalls; call++) {
-    const sandbox = { used, limit, remaining: Math.max(0, limit - used) };
+    const sandbox = { used, limit, shotUsed, shotLimit, remaining: Math.max(0, limit - used) };
     let res;
     try {
       res = await askModel(cands, feedback, call, limit, sandbox, profile, thinkLevel, used, apiFailureLog);
@@ -2288,9 +2457,10 @@ async function askModelWithSandbox(cands, profile = null, thinkLevel = null, api
       return { chosen: proposal, simulations: feedback, reason, sandboxUsed: used };
     }
 
-    if (used < limit) {
+    if (used < limit && shotUsed < shotLimit) {
       const sim = simulateSandboxProposal(proposal);
       used++;
+      shotUsed++;
       setAiSandboxUsedFor(used, G.current);
       replayRecordSandbox({
         call: call + 1, used, limit,
@@ -2305,7 +2475,7 @@ async function askModelWithSandbox(cands, profile = null, thinkLevel = null, api
           candidate: proposal.type === 'model' ? null : (proposal.note || ''),
         },
         simulation: sim,
-        sandbox: { used, limit, remaining: Math.max(0, limit - used) },
+        sandbox: { used, limit, shotUsed, shotLimit, remaining: Math.max(0, limit - used) },
       });
       const hit = sim.first ? (sim.first.num || sim.first.type) : '未碰球';
       addLog(`大模型沙箱推演 ${used}/${limit}：首碰 ${hit}${sim.cuePotted ? ' · 白球落袋' : ''}`, true);
@@ -2317,8 +2487,8 @@ async function askModelWithSandbox(cands, profile = null, thinkLevel = null, api
       feedback.push({
         call: call + 1,
         limitReached: true,
-        message: `沙箱次数已到上限 ${limit}，不能再跑了。请直接给最终击球，try=false。`,
-        sandbox: { used, limit, remaining: 0 },
+        message: `沙箱次数已到上限：本回合 ${used}/${limit}，本杆 ${shotUsed}/${shotLimit}。请直接给最终击球，try=false。`,
+        sandbox: { used, limit, shotUsed, shotLimit, remaining: 0 },
       });
       replayRecordAi({ type: 'limit', call: call + 1, limit, used, message: `沙箱次数已到上限 ${limit}，不能再跑` });
       addLog(`大模型请求沙箱，但次数已到上限 ${limit}`, true);
@@ -2849,15 +3019,32 @@ power 是力度，范围 0.18~1；也可以返回 powerPct（18~100）。
 如果候选里有开球或解球，按它的建议力度执行。
 自由球（freeBall=true）时，候选里的 cueX/cueY 是该杆对应的白球位置；返回候选 id 时引擎会把白球放到该位置。优先返回 id，不要返回坐标，也不要要求再次移动白球；如果直接给 angle，则按当前 cue 位置执行。`;
 
+function isLanGame() {
+  return !!(G && (G.opponent === 'lan' || G.net));
+}
+
 function aiThinkRounds() {
   if (!G) return 0;
   if (G.aiThinkLimit !== null && Number.isFinite(G.aiThinkLimit)) {
     return clamp(Math.floor(G.aiThinkLimit), 0, 10);
   }
+  if (isLanGame()) {
+    return LAN.sandboxEnabled === false ? 0 : clamp(LAN.sandboxPerTurn, 0, 5);
+  }
   if (S.sandboxEnabled === false) return 0;
-  if (S.sandboxLimit !== null && S.sandboxLimit !== undefined && Number.isFinite(Number(S.sandboxLimit))) return clamp(Math.floor(Number(S.sandboxLimit)), 0, 10);
-  const lvl = seatDifficulty(G.current);
-  return lvl === 'master' ? 5 : lvl === 'normal' ? 1 : 0;
+  return 5;
+}
+
+function aiSandboxPerShot() {
+  if (!G) return 0;
+  if (G.aiShotThinkLimit !== null && Number.isFinite(G.aiShotThinkLimit)) {
+    return clamp(Math.floor(G.aiShotThinkLimit), 0, 10);
+  }
+  if (isLanGame()) {
+    if (LAN.sandboxEnabled === false) return 0;
+    return clamp(LAN.sandboxPerShot, 1, Math.max(1, LAN.sandboxPerTurn));
+  }
+  return 3;
 }
 
 function reasoningEffortFor(cfg, level) {
@@ -2986,7 +3173,7 @@ async function askModel(cands, simulations = [], round = 0, limit = 0, sandbox =
   }
   const lastFb = simulations.length ? simulations[simulations.length - 1] : null;
   if (lastFb && lastFb.mustJson) user += '上一次回复不是合法 JSON。这次必须只输出一个 JSON 对象，第一个字符必须是 {，最后一个字符是 }，不要解释。\n';
-  user += `这是第 ${round + 1} 次判断。沙箱已用 ${sandbox ? sandbox.used : 0}/${limit}，剩余 ${sandbox ? sandbox.remaining : limit} 次。\n`;
+  user += `这是第 ${round + 1} 次判断。本回合沙箱 ${sandbox ? sandbox.used : 0}/${limit}，本杆 ${sandbox ? sandbox.shotUsed : 0}/${sandbox ? sandbox.shotLimit : 0}，回合剩余 ${sandbox ? sandbox.remaining : limit} 次。\n`;
   if (apiFailureLog && apiFailureLog.length) user += `本回合 API 连接失败 ${apiConnCount(G.current)}/3 次、返回失败 ${apiRespCount(G.current)}/15 次：${apiFailureLog.map((x) => (x.type === 'connection' ? '连接：' : '返回：') + x.error).join('；')}。这是重试，请根据失败原因修正，不要重复同样的错误。\n`;
   if (G.freeBallPlaced || G.ballInHand) user += '这是自由球：白球位置由候选 cueX/cueY 给出；请优先返回候选 id，不要返回坐标，也不要要求再次移动白球。\n';
   user += `请返回 {"angle":角度,"power":力度,"try":true|false} 或 {"id":"候选号","power":力度,"try":true|false}。try=false 直接执行，try=true 请求沙箱推演。只输出 JSON。`;
@@ -3751,13 +3938,14 @@ function render(now) {
     ctx.translate(shakeX, shakeY);
     if (!tableCache || tableCache.mode !== G.mode) buildTableCache();
     if (tableCache) ctx.drawImage(tableCache.canvas, 0, 0, WORLD.w, WORLD.h);
-    if (REPLAY_ACTIVE && REPLAY_TINT) {
+    if ((REPLAY_ACTIVE && REPLAY_TINT) || (!REPLAY_ACTIVE && SANDBOX_TINT)) {
+      const tintColor = SANDBOX_TINT || REPLAY_TINT;
       ctx.save();
       ctx.globalAlpha = 0.30;
-      ctx.fillStyle = REPLAY_TINT;
+      ctx.fillStyle = tintColor;
       ctx.fillRect(TABLE.x, TABLE.y, TABLE.w, TABLE.h);
       ctx.globalAlpha = 0.95;
-      ctx.strokeStyle = REPLAY_TINT;
+      ctx.strokeStyle = tintColor;
       ctx.lineWidth = 3;
       ctx.strokeRect(TABLE.x - 2, TABLE.y - 2, TABLE.w + 4, TABLE.h + 4);
       ctx.restore();
@@ -3810,16 +3998,159 @@ const LAN = {
   grabLocked: { 0: false, 1: false },
   hostSeat: 0,
   clientId: 'host',
+  sandboxEnabled: true,
+  sandboxPerTurn: 5,
+  sandboxPerShot: 3,
 };
 
 const WEB_LAN = { peer: null, conn: null, requests: [], pending: new Map(), code: '', joined: false };
+function webLanSupported() { return typeof window.Peer === 'function'; }
+function webLanEnabled() { const cb = $('#lanWebMode'); return !!(cb && cb.checked); }
+
+function webLanReset() {
+  try { if (WEB_LAN.conn) WEB_LAN.conn.close(); } catch (e) {}
+  try { if (WEB_LAN.peer) WEB_LAN.peer.destroy(); } catch (e) {}
+  WEB_LAN.peer = null; WEB_LAN.conn = null; WEB_LAN.requests = []; WEB_LAN.pending.clear(); WEB_LAN.code = ''; WEB_LAN.joined = false;
+}
+
+function webRoomCode() {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let c = '';
+  for (let i = 0; i < 6; i++) c += chars[Math.floor(Math.random() * chars.length)];
+  return c;
+}
+
+function webHostStart() {
+  if (!webLanSupported()) return Promise.reject(new Error('PeerJS 未加载'));
+  webLanReset();
+  const code = webRoomCode();
+  WEB_LAN.code = code;
+  LAN.code = code;
+  return new Promise((resolve, reject) => {
+    const peer = new Peer('yigan-' + code, { debug: 0 });
+    WEB_LAN.peer = peer;
+    let opened = false;
+    peer.on('open', () => {
+      opened = true;
+      resolve(code);
+    });
+    peer.on('error', (err) => {
+      if (!opened) reject(new Error(err.type || err.message || 'PeerJS error'));
+      else showToast('跨端联机错误：' + (err.type || err.message || ''), true);
+    });
+    peer.on('connection', (conn) => {
+      if (WEB_LAN.conn) { try { conn.close(); } catch (e) {} return; }
+      WEB_LAN.conn = conn;
+      LAN.connected = false;
+      conn.on('open', () => { LAN.connected = true; updateLanUI(); });
+      conn.on('data', (data) => {
+        if (!data || data.t !== 'req') return;
+        WEB_LAN.requests.push({ id: String(data.id), body: String(data.body || '{}') });
+      });
+      conn.on('close', () => {
+        if (WEB_LAN.conn === conn) WEB_LAN.conn = null;
+        LAN.connected = false;
+        updateLanUI();
+        showToast('跨端连接已断开', true);
+      });
+    });
+  });
+}
+
+async function webGuestConnect(code) {
+  if (!webLanSupported()) throw new Error('PeerJS 未加载');
+  webLanReset();
+  const room = String(code || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (room.length < 4) throw new Error('配对码格式不对');
+  WEB_LAN.code = room;
+  LAN.code = room;
+  return new Promise((resolve, reject) => {
+    const peer = new Peer({ debug: 0 });
+    WEB_LAN.peer = peer;
+    let settled = false;
+    const fail = (msg) => { if (!settled) { settled = true; reject(new Error(msg)); } };
+    peer.on('open', () => {
+      const conn = peer.connect('yigan-' + room, { reliable: true });
+      WEB_LAN.conn = conn;
+      conn.on('open', () => { settled = true; resolve(conn); });
+      conn.on('data', (data) => {
+        if (!data || data.t !== 'res') return;
+        const p = WEB_LAN.pending.get(String(data.id));
+        if (!p) return;
+        WEB_LAN.pending.delete(String(data.id));
+        clearTimeout(p.timer);
+        p.resolve(String(data.body || '{}'));
+      });
+      conn.on('close', () => { LAN.connected = false; updateLanUI(); showToast('跨端连接已断开', true); });
+    });
+    peer.on('error', (err) => fail(err.type || err.message || 'PeerJS error'));
+    setTimeout(() => fail('连接超时'), 12000);
+  });
+}
+
+function webRequest(body) {
+  return new Promise((resolve, reject) => {
+    if (!WEB_LAN.conn) { reject(new Error('跨端连接未建立')); return; }
+    const id = 'w' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    const timer = setTimeout(() => { WEB_LAN.pending.delete(id); reject(new Error('主机响应超时')); }, 7000);
+    WEB_LAN.pending.set(id, { resolve, reject, timer });
+    try {
+      WEB_LAN.conn.send({ t: 'req', id, body: JSON.stringify(body) });
+    } catch (e) {
+      clearTimeout(timer); WEB_LAN.pending.delete(id); reject(e);
+    }
+  }).then((text) => {
+    let data;
+    try { data = JSON.parse(text); } catch (e) { throw new Error('主机返回格式错误'); }
+    if (!data.ok && data.error) throw new Error(data.error);
+    return data;
+  });
+}
+
+
+window.__nativeHotspotResult = function (ok, ssid, pass, error) {
+  const el = $('#localHotspotInfo');
+  if (!el) return;
+  el.hidden = false;
+  if (ok) {
+    el.textContent = `仅局域网热点已开启\nSSID：${ssid}\n密码：${pass}\n连接后回到“开服”，把主机 IP 给另一台`;
+    showToast('本地热点已开启');
+  } else {
+    el.textContent = '热点：' + (error || '启动失败');
+    showToast('本地热点失败：' + (error || ''), true);
+  }
+};
+
+window.__nativeDiscoveryResult = function (ok, ip, port, error) {
+  clearInterval(LAN.discoverTimer);
+  const st = $('#lanDiscoverStatus');
+  if (ok) {
+    if (st) st.textContent = `发现主机 ${ip}:${port}`;
+    $('#lanJoinAddr').value = `${ip}:${port}`;
+    showToast(`发现主机 ${ip}:${port}，正在加入`);
+    lanJoin();
+  } else {
+    if (st) st.textContent = error || '未发现主机';
+    showToast(error || '未发现主机', true);
+  }
+};
+
+
+const ADB_LAN = { autoJoined: false, active: false };
 window.__nativeAdbStatus = function (json) {
   let st = {};
   try { st = JSON.parse(json || '{}'); } catch (e) {}
   const el = $('#adbStatus');
   if (el) el.textContent = `状态：${st.state || 'idle'}\n${st.message || ''}\n${(st.log || '').slice(-1200)}`;
   const btn = $('#adbConnectBtn'); if (btn) btn.disabled = false;
-  if (st.ok) showToast('ADB 已连接：可以加入 127.0.0.1:8765');
+  ADB_LAN.active = true;
+  if (st.ok) {
+    showToast('ADB 已连接：自动加入 127.0.0.1:8765');
+    if (!ADB_LAN.autoJoined) {
+      ADB_LAN.autoJoined = true;
+      setTimeout(() => { try { adbJoin(); } catch (e) {} }, 600);
+    }
+  } else { ADB_LAN.autoJoined = false; }
 };
 
 function adbBridge() {
@@ -3911,12 +4242,13 @@ function openAdbModal() {
   openModal('adbModal');
   try {
     const st = JSON.parse(window.Android.adbUsbStatus());
-    const el = $('#adbStatus'); if (el) el.textContent = `状态：${st.state || 'idle'}\n${st.message || ''}`;
+    const el = $('#adbStatus'); if (el) el.textContent = `状态：${st.state || 'idle'}\n${st.message || ''}\n${(st.log || '').slice(-2000)}`;
   } catch (e) {}
 }
 
 function adbStart() {
   if (!window.Android || typeof window.Android.adbUsbStart !== 'function') return;
+  ADB_LAN.active = true;
   const btn = $('#adbConnectBtn');
   if (btn) { btn.disabled = true; setTimeout(() => { if (btn) btn.disabled = false; }, 2500); }
   try {
@@ -4207,110 +4539,8 @@ function lanRoomInfo() {
     clients: [...LAN.clients.values()].map((c) => ({ id: c.id, name: c.name, isHost: !!c.isHost })),
     active: { 0: lanActiveClient(0), 1: lanActiveClient(1) },
     grabLocked: { ...LAN.grabLocked },
-    sandbox: { enabled: S.sandboxEnabled !== false, limit: S.sandboxLimit ?? null },
+    sandbox: { enabled: LAN.sandboxEnabled !== false, perTurn: LAN.sandboxPerTurn, perShot: LAN.sandboxPerShot },
   };
-}
-
-function webLanSupported() { return typeof window.Peer === 'function'; }
-
-function webLanReset() {
-  try { if (WEB_LAN.conn) WEB_LAN.conn.close(); } catch (e) {}
-  try { if (WEB_LAN.peer) WEB_LAN.peer.destroy(); } catch (e) {}
-  WEB_LAN.peer = null; WEB_LAN.conn = null; WEB_LAN.requests = []; WEB_LAN.pending.clear(); WEB_LAN.code = ''; WEB_LAN.joined = false;
-}
-
-function webRoomCode() {
-  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  let c = '';
-  for (let i = 0; i < 6; i++) c += chars[Math.floor(Math.random() * chars.length)];
-  return c;
-}
-
-function webHostStart() {
-  if (!webLanSupported()) return Promise.reject(new Error('PeerJS 未加载'));
-  webLanReset();
-  const code = webRoomCode();
-  WEB_LAN.code = code;
-  LAN.code = code;
-  return new Promise((resolve, reject) => {
-    const peer = new Peer('yigan-' + code, { debug: 0 });
-    WEB_LAN.peer = peer;
-    let opened = false;
-    peer.on('open', () => {
-      opened = true;
-      resolve(code);
-    });
-    peer.on('error', (err) => {
-      if (!opened) reject(new Error(err.type || err.message || 'PeerJS error'));
-      else showToast('跨端联机错误：' + (err.type || err.message || ''), true);
-    });
-    peer.on('connection', (conn) => {
-      if (WEB_LAN.conn) { try { conn.close(); } catch (e) {} return; }
-      WEB_LAN.conn = conn;
-      LAN.connected = false;
-      conn.on('open', () => { LAN.connected = true; updateLanUI(); });
-      conn.on('data', (data) => {
-        if (!data || data.t !== 'req') return;
-        WEB_LAN.requests.push({ id: String(data.id), body: String(data.body || '{}') });
-      });
-      conn.on('close', () => {
-        if (WEB_LAN.conn === conn) WEB_LAN.conn = null;
-        LAN.connected = false;
-        updateLanUI();
-        showToast('跨端连接已断开', true);
-      });
-    });
-  });
-}
-
-async function webGuestConnect(code) {
-  if (!webLanSupported()) throw new Error('PeerJS 未加载');
-  webLanReset();
-  const room = String(code || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
-  if (room.length < 4) throw new Error('配对码格式不对');
-  WEB_LAN.code = room;
-  LAN.code = room;
-  return new Promise((resolve, reject) => {
-    const peer = new Peer({ debug: 0 });
-    WEB_LAN.peer = peer;
-    let settled = false;
-    const fail = (msg) => { if (!settled) { settled = true; reject(new Error(msg)); } };
-    peer.on('open', () => {
-      const conn = peer.connect('yigan-' + room, { reliable: true });
-      WEB_LAN.conn = conn;
-      conn.on('open', () => { settled = true; resolve(conn); });
-      conn.on('data', (data) => {
-        if (!data || data.t !== 'res') return;
-        const p = WEB_LAN.pending.get(String(data.id));
-        if (!p) return;
-        WEB_LAN.pending.delete(String(data.id));
-        clearTimeout(p.timer);
-        p.resolve(String(data.body || '{}'));
-      });
-      conn.on('close', () => { LAN.connected = false; updateLanUI(); showToast('跨端连接已断开', true); });
-    });
-    peer.on('error', (err) => fail(err.type || err.message || 'PeerJS error'));
-    setTimeout(() => fail('连接超时'), 12000);
-  });
-}
-
-function webRequest(body) {
-  return new Promise((resolve, reject) => {
-    if (!WEB_LAN.conn) { reject(new Error('跨端连接未建立')); return; }
-    const id = 'w' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-    const timer = setTimeout(() => { WEB_LAN.pending.delete(id); reject(new Error('主机响应超时')); }, 7000);
-    WEB_LAN.pending.set(id, { resolve, reject, timer });
-    try {
-      WEB_LAN.conn.send({ t: 'req', id, body: JSON.stringify(body) });
-    } catch (e) {
-      clearTimeout(timer); WEB_LAN.pending.delete(id); reject(e);
-    }
-  }).then((text) => {
-    let data;
-    try { data = JSON.parse(text); } catch (e) { throw new Error('主机返回格式错误'); }
-    if (!data.ok && data.error) throw new Error(data.error);
-    return data;
-  });
 }
 
 function lanBridge() {
@@ -4327,6 +4557,36 @@ function lanStatus(el, text, tone = '') {
   if (!node) return;
   node.textContent = text;
   node.className = 'lan-status ' + tone;
+}
+
+function syncLanSandbox() {
+  const en = $('#lanSandboxEnabled'); if (!en) return;
+  const turn = $('#lanSandboxTurn'); const shot = $('#lanSandboxShot');
+  if (!turn || !shot) return;
+  const prevShot = parseInt(shot.value, 10) || LAN.sandboxPerShot || 3;
+  LAN.sandboxEnabled = en.value !== '0';
+  LAN.sandboxPerTurn = clamp(parseInt(turn.value, 10) || 0, 0, 5);
+  const maxShot = Math.max(1, LAN.sandboxPerTurn);
+  shot.innerHTML = Array.from({ length: maxShot }, (_, i) => `<option>${i + 1}</option>`).join('');
+  LAN.sandboxPerShot = clamp(prevShot || Math.min(3, maxShot), 1, maxShot);
+  shot.value = String(LAN.sandboxPerShot);
+  const note = $('#lanSandboxNote');
+  if (note) note.textContent = LAN.sandboxEnabled
+    ? `房主配置：每回合 ${LAN.sandboxPerTurn} 次 / 每杆最多 ${LAN.sandboxPerShot} 次`
+    : '房主已关闭沙箱';
+}
+
+function renderLanSandbox() {
+  const en = $('#lanSandboxEnabled'); if (!en) return;
+  en.value = LAN.sandboxEnabled === false ? '0' : '1';
+  $('#lanSandboxTurn').value = String(LAN.sandboxPerTurn);
+  const maxShot = Math.max(1, LAN.sandboxPerTurn);
+  $('#lanSandboxShot').innerHTML = Array.from({ length: maxShot }, (_, i) => `<option>${i + 1}</option>`).join('');
+  $('#lanSandboxShot').value = String(clamp(LAN.sandboxPerShot, 1, maxShot));
+  en.disabled = !!LAN.role || !!LAN.hostRunning;
+  $('#lanSandboxTurn').disabled = !!LAN.role || !!LAN.hostRunning;
+  $('#lanSandboxShot').disabled = !!LAN.role || !!LAN.hostRunning;
+  syncLanSandbox();
 }
 
 function updateLanUI() {
@@ -4657,9 +4917,18 @@ function lanHandleHostRequest(body) {
   if (body.join) {
     const clientVersion = String(body.appVersion || '').trim();
     const clientNetVersion = String(body.netVersion || '').trim();
-    const versionMismatch = (!!clientVersion && clientVersion !== APP_VERSION)
-      || (!!clientNetVersion && clientNetVersion !== LAN_NET_VERSION)
-      || !clientVersion;
+    if (clientNetVersion && clientNetVersion !== LAN_NET_VERSION) {
+      return {
+        ok: false,
+        error: `联机协议不兼容：房主 ${LAN_NET_VERSION}，客户端 ${clientNetVersion}。1.5.0 不能与 1.4.* 或其旧协议联机，请双方更新到同一版本。`,
+        versionMismatch: true,
+        hostNetVersion: LAN_NET_VERSION,
+        clientNetVersion,
+      };
+    }
+    const baseVersion = (v) => { const m = String(v || '').match(/^\d+\.\d+/); return m ? m[0] : ''; };
+    const appBaseMismatch = !clientVersion || (baseVersion(clientVersion) !== baseVersion(APP_VERSION));
+    const versionMismatch = appBaseMismatch;
     const name = String(body.name || '远程玩家').replace(/[<>]/g, '').slice(0, 12) || '远程玩家';
     LAN.guestName = name;
     LAN.connected = true;
@@ -4790,6 +5059,9 @@ function gameSnapshot() {
     ballInHand: G.ballInHand,
     snooker: G.snooker ? { ...G.snooker } : null,
     physics: { ...PHYS },
+    sandbox: isLanGame()
+      ? { enabled: LAN.sandboxEnabled !== false, perTurn: LAN.sandboxPerTurn, perShot: LAN.sandboxPerShot }
+      : { enabled: S.sandboxEnabled !== false, perTurn: 5, perShot: 3 },
     log: G.log.slice(-10),
   };
 }
@@ -4848,6 +5120,9 @@ function applyLanState(snap) {
     return;
   }
   const net = G.net;
+  const keepGuestAim = net.role === 'guest' && G.current === 1 && G.phase === 'aim'
+    && snap.current === 1 && (snap.phase || 'aim') === 'aim' && !snap.ballInHand;
+  const oldAim = G.aimAngle, oldPower = G.power, oldFine = G.fineDelta;
   const oldMode = G.mode, oldR = G.R;
   G.mode = snap.mode || G.mode;
   G.R = snap.R || G.R;
@@ -4871,6 +5146,11 @@ function applyLanState(snap) {
   G.freeBallDrag = false;
   G.snooker = snap.snooker ? { ...snap.snooker } : null;
   if (snap.physics) Object.assign(PHYS, snap.physics);
+  if (snap.sandbox && net.role === 'guest') {
+    LAN.sandboxEnabled = snap.sandbox.enabled !== false;
+    LAN.sandboxPerTurn = clamp(Number(snap.sandbox.perTurn) || 5, 0, 5);
+    LAN.sandboxPerShot = clamp(Number(snap.sandbox.perShot) || 3, 1, Math.max(1, LAN.sandboxPerTurn));
+  }
   G.log = Array.isArray(snap.log) ? snap.log.slice(-10) : [];
   G.power = 0.1;
   G.fineDelta = 0;
@@ -4897,6 +5177,7 @@ function applyLanState(snap) {
   if (cue && cue.active && targets.length) {
     G.aimAngle = Math.atan2(targets[0].y - cue.y, targets[0].x - cue.x);
   }
+  if (keepGuestAim) { G.aimAngle = oldAim; G.power = oldPower; G.fineDelta = oldFine; }
   updateHUD();
   updateLanUI();
   if (G.phase === 'over') showOver();
@@ -4908,6 +5189,7 @@ async function lanPost(body) {
   if (LAN.web) return webRequest(body);
   if (!LAN.hostUrl) throw new Error('尚未连接');
   const res = await httpPost(LAN.hostUrl + '/sync', { 'Content-Type': 'application/json' }, JSON.stringify(body));
+  if (res.status === 504) return { ok: true, timeout: true, version: LAN.version, events: [] };
   if (res.status < 200 || res.status >= 300) throw new Error('HTTP ' + res.status);
   let data;
   try { data = JSON.parse(res.text); } catch (e) { throw new Error('主机返回格式错误'); }
@@ -6454,7 +6736,7 @@ function bindReplay() {
    开发者终端 $shell / #root
    仅游戏内控制台，不涉及 Android 系统权限。
    ============================================================ */
-const APP_VERSION = '1.4.51';
+const APP_VERSION = '1.5.1';
 const ROOT_TOTP_SECRET = 'W7C2KZRUDJR5WZ7ZAO6O57OUIAQWJYCS';
 const ROOT_TOTP_PERIOD = 100; // seconds
 const ROOT_UNLOCK_MS = 30 * 60 * 1000;
@@ -6472,6 +6754,8 @@ const DEV = {
   consoleAiLevel: null,
   consoleThinkLimit: null,
   consoleThinkOverride: null,
+  consoleShotLimit: null,
+  consoleShotOverride: null,
   consoleSandboxUsed: null,
 };
 
@@ -6622,6 +6906,8 @@ function openTerminal() {
   DEV.consoleAiLevel = G ? { ...G.aiLevel } : null;
   DEV.consoleThinkLimit = G ? G.aiThinkLimit : null;
   DEV.consoleThinkOverride = AI_THINK_OVERRIDE;
+  DEV.consoleShotLimit = G ? G.aiShotThinkLimit : null;
+  DEV.consoleShotOverride = AI_SHOT_LIMIT_OVERRIDE;
   DEV.consoleSandboxUsed = G ? (Array.isArray(G.aiSandboxUsed) ? [...G.aiSandboxUsed] : (G.aiSandboxUsed || 0)) : 0;
   openModal('terminalModal');
   termBanner();
@@ -6713,7 +6999,7 @@ function consoleHelp() {
   }
   if (rootAllowed()) {
     termLine('root 命令：', 'ok');
-    termLine('  physics / set <friction|cushion|ballE|capture|contain|aiThink> <值>');
+    termLine('  physics / set <friction|cushion|ballE|capture|contain|aiThink|aiShotThink> <值>');
     termLine('  shoot <度> <10-100> / speed <球> <vx> <vy> / freeze');
     termLine('  radius <6-18> / resetphysics');
   } else if (!lanOnline() || G.net.role === 'host') {
@@ -6751,6 +7037,11 @@ function restoreConsoleSnapshot() {
   G.freeBallDrag = false;
   G.snooker = snap.snooker ? { ...snap.snooker } : null;
   if (snap.physics) Object.assign(PHYS, snap.physics);
+  if (snap.sandbox && net.role === 'guest') {
+    LAN.sandboxEnabled = snap.sandbox.enabled !== false;
+    LAN.sandboxPerTurn = clamp(Number(snap.sandbox.perTurn) || 5, 0, 5);
+    LAN.sandboxPerShot = clamp(Number(snap.sandbox.perShot) || 3, 1, Math.max(1, LAN.sandboxPerTurn));
+  }
   G.log = Array.isArray(snap.log) ? snap.log.slice(-10) : [];
   G.power = 0.1;
   G.fineDelta = 0;
@@ -6765,6 +7056,7 @@ function restoreConsoleSnapshot() {
   if (DEV.consoleShellAI) G.shellAI = { ...DEV.consoleShellAI };
   if (DEV.consoleAiLevel) G.aiLevel = { ...DEV.consoleAiLevel };
   G.aiThinkLimit = DEV.consoleThinkLimit;
+  G.aiShotThinkLimit = DEV.consoleShotLimit;
   AI_THINK_OVERRIDE = DEV.consoleThinkOverride;
   G.aiSandboxUsed = DEV.consoleSandboxUsed === null ? [0, 0] : (Array.isArray(DEV.consoleSandboxUsed) ? [...DEV.consoleSandboxUsed] : DEV.consoleSandboxUsed);
   clearTimeout(aiTimer);
@@ -7048,7 +7340,13 @@ function runTerminalCommand(raw) {
   }
   if (name === 'set') {
     const key = args[0], val = Number(args[1]);
-    if (!key || !Number.isFinite(val)) { termLine('用法：set <friction|cushion|ballE|capture|contain|aiThink> <值>', 'err'); return; }
+    if (!key || !Number.isFinite(val)) { termLine('用法：set <friction|cushion|ballE|capture|contain|aiThink|aiShotThink> <值>', 'err'); return; }
+    if (key === 'aishotthink' || key === 'aishotThink' || key === 'aishot') {
+      G.aiShotThinkLimit = clamp(Math.floor(val), 0, 10);
+      AI_SHOT_LIMIT_OVERRIDE = G.aiShotThinkLimit;
+      termLine(`AI 每杆沙箱上限 = ${G.aiShotThinkLimit}`, 'ok');
+      return;
+    }
     if (key === 'aiThink' || key === 'aithink') {
       G.aiThinkLimit = clamp(Math.floor(val), 0, 10);
       AI_THINK_OVERRIDE = G.aiThinkLimit;
@@ -7820,7 +8118,6 @@ function fillSettingsForm() {
   $('#setSound').checked = !!S.sound;
   $('#setFreeBallLocal').checked = S.freeBallLocal !== false;
   $('#setSandboxEnabled').value = S.sandboxEnabled === false ? '0' : '1';
-  $('#setSandboxLimit').value = S.sandboxLimit == null ? '' : String(S.sandboxLimit);
   populateProviders();
   populateAiProfileSelect();
   fillAiProfileForm(activeAiProfile());
@@ -7873,7 +8170,6 @@ async function saveSettingsAndStart() {
   S.sound = $('#setSound').checked;
   S.freeBallLocal = $('#setFreeBallLocal').checked;
   S.sandboxEnabled = $('#setSandboxEnabled').value !== '0';
-  S.sandboxLimit = $('#setSandboxLimit').value === '' ? null : clamp(Number($('#setSandboxLimit').value) || 0, 0, 10);
   if ($('#setTranslateAi') && $('#setTranslateAi').value) S.translateAiId = $('#setTranslateAi').value;
   const opp = $('#setOpponent').value;
   if (opp === 'lan') {
@@ -8034,6 +8330,8 @@ function bindEvents() {
     updateHUD(); showToast('拖动白球到新位置');
   });
   $('#roomBadge').addEventListener('click', () => openLanModal('host'));
+  $('#adbLogBadge').addEventListener('click', openAdbModal);
+  $('#sandboxBtn').addEventListener('click', enterPlayerSandbox);
   $('#welcomeImport').addEventListener('click', importReplayArchive);
   $('#settingsHome').addEventListener('click', returnHome);
   $('#welcomeSettings').addEventListener('click', openSettings);
@@ -8081,6 +8379,9 @@ function bindEvents() {
     if (b) lanSwitchTab(b.dataset.lanTab);
   });
   $$('#protocolModal [data-proto]').forEach((b) => b.addEventListener('click', () => chooseProtocol(b.dataset.proto)));
+  $('#lanSandboxEnabled').addEventListener('change', syncLanSandbox);
+  $('#lanSandboxTurn').addEventListener('change', syncLanSandbox);
+  $('#lanSandboxShot').addEventListener('change', syncLanSandbox);
   $('#lanHostBtn').addEventListener('click', () => lanStartHost());
   $('#lanWebHostBtn').addEventListener('click', () => lanStartHost());
   $('#lanWebMode').addEventListener('change', () => { if (!LAN.hostRunning && !LAN.role) { LAN.web = webLanEnabled(); updateLanUI(); } });
@@ -8214,7 +8515,7 @@ if (document.readyState === 'complete' || document.readyState === 'interactive')
 window.__billiards = {
   get game() { return G; },
   newGame, shoot, buildCandidates, legalTargets, resolveShot, updatePhysics,
-  chooseAiCuePosition, aiTakeShot, maybeAi, aimPreview, simulateStep, callLLM, askModel, parseModelChoice, modelAngleCandidate, isAI, isHumanTurn, simulateShotInSandbox, aiThinkRounds, stateForModel, askModelWithSandbox,
+  chooseAiCuePosition, aiTakeShot, maybeAi, aimPreview, simulateStep, callLLM, askModel, parseModelChoice, modelAngleCandidate, isAI, isHumanTurn, simulateShotInSandbox, aiThinkRounds, aiSandboxPerShot, isLanGame, updateHUD, stateForModel, askModelWithSandbox,
   runTerminalCommand, endShot, DEV, PHYS,
   get recorder() { return RECORDER; }, get replays() { return REPLAYS; }, get replayActive() { return REPLAY_ACTIVE; }, openReplay, closeReplay,
   get paused() { return paused; }, LAN, WEB_LAN,
@@ -8227,6 +8528,7 @@ window.__billiards = {
   openProtocolModal, chooseProtocol, updateLanUI, lanStartHost, lanJoin, lanLeave, EXE_NATIVE,
   httpPost, httpGet, lanPost, lanPollHost, lanHandleHostRequest, BT_LAN, btBridge, btPoll, btReply, btStop, discoverLanHost,
   adbBridge, openAdbModal, refreshAdbStatus, adbJoin, adbStart,
+  get __appVersion() { return APP_VERSION; }, get __netVersion() { return LAN_NET_VERSION; },
 };
 
 })();

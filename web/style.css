@@ -905,3 +905,9 @@ body.replay-mode .room-badge{display:none}
 .local-hotspot-info{margin:0 18px 8px;padding:7px 9px;border-radius:6px;border:1px solid rgba(227,193,115,.25);background:rgba(227,193,115,.06);color:#d8c793;font-size:8px;line-height:1.55;white-space:pre-wrap}
 .sim-notice{position:fixed;left:50%;top:8px;transform:translateX(-50%);z-index:80;padding:5px 10px;border-radius:5px;border:1px solid rgba(227,193,115,.4);background:rgba(6,14,10,.92);color:#e3c173;font-size:9px;white-space:nowrap;pointer-events:none}
 #adbStatus{white-space:pre-line}
+.protocol-modal{max-height:92vh;overflow-y:auto}
+#adbStatus{max-height:52vh;overflow-y:auto;user-select:text;overscroll-behavior:contain}
+.sandbox-fab{position:fixed;right:12px;bottom:42px;z-index:75;height:27px;padding:0 10px;border-radius:7px;border:1px solid var(--line2);background:rgba(255,255,255,.025);color:#b8c8bf;font-size:9.5px;display:flex;align-items:center;justify-content:center;gap:4px}
+.sandbox-fab:active{background:rgba(227,193,115,.1)}
+.sandbox-result{padding:8px 18px 4px;color:#b9c9bd;font-size:10px;line-height:1.7;white-space:pre-wrap;max-height:52vh;overflow:auto}
+body.replay-mode .sandbox-fab{display:none!important}

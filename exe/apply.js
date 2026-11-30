@@ -106,6 +106,8 @@ const exportBlock = [
   '  openProtocolModal, chooseProtocol, updateLanUI, lanStartHost, lanJoin, lanLeave, EXE_NATIVE,',
   '  httpPost, httpGet, lanPost, lanPollHost, lanHandleHostRequest, BT_LAN, btBridge, btPoll, btReply, btStop, discoverLanHost,',
   '  adbBridge, openAdbModal, refreshAdbStatus, adbJoin, adbStart,',
+  // 运行时版本号：自测/诊断从这里取，避免在 C# 里硬编码上游版本
+  '  get __appVersion() { return APP_VERSION; }, get __netVersion() { return LAN_NET_VERSION; },',
 ].join('\r\n');
 // 先移除旧导出块，保证幂等
 game = game.replace(/\r?\n  CAPS, PROTOCOLS, PLATFORM[\s\S]*?\n\};/g, '\n};');

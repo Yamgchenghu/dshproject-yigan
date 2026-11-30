@@ -97,13 +97,15 @@ public static class SelfTest
                 v => v.Contains("\"running\":true") && v.Contains("\"port\":8765") ? null : "开服失败"),
             C("http.ping", "(function(){ var p = JSON.parse(window.Android.lanStatus()).port; return window.__billiards.httpGet('http://127.0.0.1:' + p + '/ping', {}).then(function(r){ return r.status + '|' + r.text; }); })()",
                 v => v.Contains("200|") && v.Contains("\"app\":\"yigan-exe\"") ? null : "本机 HTTP 探测失败"),
-            C("http.join", "(function(){ var p = JSON.parse(window.Android.lanStatus()).port; return window.__billiards.httpPost('http://127.0.0.1:' + p + '/sync', {'Content-Type':'application/json'}, JSON.stringify({join:true,name:'自测玩家',appVersion:'1.4.28.1',netVersion:'yigan-lan-3'})).then(function(r){ var d = JSON.parse(r.text); return r.status + '|ok=' + d.ok + '|state=' + !!d.state; }); })()",
-                v => v.Contains("200|ok=true|state=true") ? null : "加入握手失败"),
+            // join 的 appVersion/netVersion 从运行时取，不硬编码：上游 1.5.1 起 netVersion
+            // 不匹配会直接拒绝加入，硬编码旧值会让这条用例假失败。
+            C("http.join", "(function(){ var b = " + B + "; var p = JSON.parse(window.Android.lanStatus()).port; var body = JSON.stringify({join:true,name:'自测玩家',appVersion: b.__appVersion || '', netVersion: b.__netVersion || ''}); return b.httpPost('http://127.0.0.1:' + p + '/sync', {'Content-Type':'application/json'}, body).then(function(r){ var d = JSON.parse(r.text); return r.status + '|ok=' + d.ok + '|state=' + !!d.state + (d.error ? '|err=' + d.error : ''); }); })()",
+                v => v.Contains("200|ok=true|state=true") ? null : "加入握手失败：" + v),
             C("guestConnected", "JSON.stringify({connected: " + B + ".LAN.connected, guest: " + B + ".LAN.guestName})",
                 v => v.Contains("\"connected\":true") && v.Contains("自测玩家") ? null : "主机未记录客机"),
-            // 版本号从 Program.AppVersion 注入，升级上游时不用改测试
-            C("netVersion", "JSON.stringify({net: 'yigan-lan-3', app: (window.__billiards && window.__billiards.LAN ? '" + Program.AppVersion + "' : '')})",
-                v => v.Contains("yigan-lan-3") && v.Contains(Program.AppVersion) ? null : "网络版本号错误"),
+            // 版本号从运行时注入，升级上游时不用改测试
+            C("netVersion", "JSON.stringify({net: " + B + ".__netVersion || '', app: " + B + ".__appVersion || ''})",
+                v => v.Contains("\"net\":\"" + Program.NetVersion + "\"") && v.Contains("\"app\":\"" + Program.AppVersion + "\"") ? null : "网络版本号错误：" + v),
             C("webPageServe", "(function(){ var p = JSON.parse(window.Android.lanStatus()).port; return window.__billiards.httpGet('http://127.0.0.1:' + p + '/', {}).then(function(r){ return r.status + '|' + (r.text.indexOf('__YIGAN_CLIENT') >= 0) + '|' + r.text.length; }); })()",
                 v => v.Contains("200|true|") ? null : "浏览器加入页未注入客户端标记"),
             C("hostLeave", "(function(){ " + B + ".lanLeave(); return JSON.stringify({running: " + B + ".LAN.hostRunning, role: " + B + ".LAN.role}); })()",

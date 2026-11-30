@@ -87,7 +87,8 @@ public static class NetTest
         // 模拟 APK 客户端 join
         try
         {
-            var payload = "{\"join\":true,\"name\":\"APK玩家\",\"appVersion\":\"1.4.28\",\"netVersion\":\"yigan-lan-3\"}";
+            var payload = "{\"join\":true,\"name\":\"APK玩家\",\"appVersion\":\"" + Program.AppVersion
+                        + "\",\"netVersion\":\"" + Program.NetVersion + "\"}";
             var content = new StringContent(payload, Encoding.UTF8, "application/json");
             var res = await http.PostAsync(baseUrl + "/sync", content);
             string text = await res.Content.ReadAsStringAsync();
