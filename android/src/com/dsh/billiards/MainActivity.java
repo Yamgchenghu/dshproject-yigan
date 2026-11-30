@@ -899,6 +899,37 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public String installCustomAlgo(String name, String b64) {
+            try {
+                byte[] data = android.util.Base64.decode(b64 == null ? "" : b64, android.util.Base64.NO_WRAP);
+                if (data.length < 1024) return "{\"ok\":false,\"error\":\"文件太小，不是有效的 .so\"}";
+                File dir = new File(getFilesDir(), "custom-algo");
+                if (!dir.exists()) dir.mkdirs();
+                File target = new File(dir, "algorithm.so");
+                try (FileOutputStream fos = new FileOutputStream(target)) { fos.write(data); }
+                String r = CustomAlgo.load(target.getAbsolutePath(), name == null ? "" : name);
+                return r;
+            } catch (Throwable e) {
+                try { return "{\"ok\":false,\"error\":" + JSONObject.quote(String.valueOf(e.getMessage())) + "}"; }
+                catch (Exception ignored) { return "{\"ok\":false}"; }
+            }
+        }
+
+        @JavascriptInterface
+        public String customAlgoStatus() {
+            try {
+                if (!CustomAlgo.isLoaded()) {
+                    File f = new File(new File(getFilesDir(), "custom-algo"), "algorithm.so");
+                    if (f.exists()) CustomAlgo.load(f.getAbsolutePath(), "C++ 算法");
+                }
+            } catch (Throwable ignored) {}
+            return CustomAlgo.status();
+        }
+
+        @JavascriptInterface
+        public String customAlgoChoose(String stateJson) { return CustomAlgo.choose(stateJson); }
+
+        @JavascriptInterface
         public String saveReplayArchive(String name, String content) {
             try {
                 File dir = replayDir();
