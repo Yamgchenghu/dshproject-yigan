@@ -166,7 +166,6 @@ function seatName(seat, index) {
   if (seat.type === 'lan') return '远程玩家';
   if (seat.type === 'local') return '本地 AI';
   if (seat.type === 'custom') return 'C++ 算法';
-  if (seat.type === 'cpp') return 'AI-C++ 1.0';
   if (String(seat.type).startsWith('bot-')) return (WASM_BOTS[String(seat.type).slice(4)] || { name: 'C++ 算法' }).name;
   const p = getAiProfile(seat.aiId);
   return p ? p.name : 'AI';
@@ -246,7 +245,7 @@ function isAI(player = G.current) {
   if (G.shellAI && G.shellAI[player] === true) return true;
   if (G.shellAI && G.shellAI[player] === false) return false;
   const seat = G.seats && G.seats[player];
-  if (seat) return seat.type === 'local' || seat.type === 'ai' || seat.type === 'custom' || seat.type === 'cpp' || String(seat.type).startsWith('bot-');
+  if (seat) return seat.type === 'local' || seat.type === 'ai' || seat.type === 'custom' || String(seat.type).startsWith('bot-');
   if (G.opponent === 'human' || G.opponent === 'lan') return false;
   return player === 1;
 }
@@ -609,7 +608,6 @@ function legacySeats(opponent) {
   if (opponent === 'human') return [{ type: 'human', difficulty: diff, thinkLevel: 'none' }, { type: 'human', difficulty: diff, thinkLevel: 'none' }];
   if (opponent === 'api') return [{ type: 'human', difficulty: diff, thinkLevel: 'none' }, { type: 'ai', aiId, difficulty: diff, thinkLevel: 'low' }];
   if (opponent === 'custom') return [{ type: 'human', difficulty: diff, thinkLevel: 'none' }, { type: 'custom', difficulty: diff, thinkLevel: 'none' }];
-  if (opponent === 'cpp') return [{ type: 'human', difficulty: diff, thinkLevel: 'none' }, { type: 'cpp', difficulty: diff, thinkLevel: 'none' }];
   if (opponent === 'bots') return [{ type: 'human', difficulty: diff, thinkLevel: 'none' }, { type: 'bot-deepseek', difficulty: diff, thinkLevel: 'none' }];
   if (opponent === 'lan') return [{ type: 'human', difficulty: diff, thinkLevel: 'none' }, { type: 'lan', difficulty: diff, thinkLevel: 'none' }];
   return [{ type: 'human', difficulty: diff, thinkLevel: 'none' }, { type: 'local', difficulty: diff, thinkLevel: 'none' }];
@@ -619,7 +617,6 @@ function seatsOpponent(seats) {
   if (seats.some((x) => x.type === 'lan')) return 'lan';
   if (seats.every((x) => x.type === 'human')) return 'human';
   if (seats.some((x) => String(x.type).startsWith('bot-'))) return 'bots';
-  if (seats.some((x) => x.type === 'cpp')) return 'cpp';
   if (seats.some((x) => x.type === 'custom')) return 'custom';
   if (seats.some((x) => x.type === 'ai')) return 'api';
   return 'local';
@@ -657,8 +654,8 @@ function newGame(opts = {}) {
     seats,
     seatNames,
     players: [
-      { name: p0Name, isAI: seats[0].type === 'local' || seats[0].type === 'ai' || seats[0].type === 'custom' || seats[0].type === 'cpp' || String(seats[0].type).startsWith('bot-'), group: null, score: 0 },
-      { name: p1Name, isAI: seats[1].type === 'local' || seats[1].type === 'ai' || seats[1].type === 'custom' || seats[1].type === 'cpp' || String(seats[1].type).startsWith('bot-'), group: null, score: 0 },
+      { name: p0Name, isAI: seats[0].type === 'local' || seats[0].type === 'ai' || seats[0].type === 'custom' || String(seats[0].type).startsWith('bot-'), group: null, score: 0 },
+      { name: p1Name, isAI: seats[1].type === 'local' || seats[1].type === 'ai' || seats[1].type === 'custom' || String(seats[1].type).startsWith('bot-'), group: null, score: 0 },
     ],
     current: 0,
     lastShownTurn: null,
@@ -2618,19 +2615,6 @@ async function askCustomAlgoWithSandbox(cands) {
   return { chosen: best, simulations: feedback, reason, sandboxUsed: used, limitHit: true };
 }
 
-function chooseBuiltinCppShot(cands) {
-  if (!Array.isArray(cands) || !cands.length) return null;
-  let pick = cands[0];
-  if (G.mode === '8ball' && !G.openTable) {
-    const remain = G.balls.filter((b) => b.active && b.id !== 0 && b.num !== 8).length;
-    if (remain > 0) {
-      const safe = cands.find((c) => !(c.target && c.target.num === 8));
-      if (safe) pick = safe;
-    }
-  }
-  return { ...pick, reason: 'AI-C++ 1.0' };
-}
-
 async function aiTakeShot(token) {
   if (!G || token !== aiToken) return;
   G.aiThinking = true;
@@ -2640,9 +2624,8 @@ async function aiTakeShot(token) {
     const wasInHand = G.phase === 'ballInHand';
     const seatType = currentSeat() ? currentSeat().type : '';
     const customSeat = seatType === 'custom';
-    const builtinCpp = seatType === 'cpp';
     const botKind = botKindFromType(seatType);
-    if (wasInHand) { if (!customSeat && !builtinCpp && !botKind) chooseAiCuePosition(); G.freeBallPlaced = true; }
+    if (wasInHand) { if (!customSeat && !botKind) chooseAiCuePosition(); G.freeBallPlaced = true; }
     let cands = wasInHand ? buildBallInHandCandidates() : buildCandidates();
     if (!cands.length) cands = safetyCandidates(cueBall());
     if (!cands.length) {
@@ -2674,12 +2657,6 @@ async function aiTakeShot(token) {
         chosen = chooseLocalShot(cands);
         replayRecordFinal(chosen, 'local-fallback', 'C++ 模型失败，本地接管');
       }
-    } else if (builtinCpp) {
-      chosen = chooseBuiltinCppShot(cands);
-      reason = 'AI-C++ 1.0';
-      if (!chosen) throw new Error('AI-C++ 没有候选');
-      addLog(`AI-C++ 1.0 选择：角度 ${(chosen.angle * 180 / Math.PI).toFixed(1)}° · 力度 ${Math.round(chosen.power * 100)}%`, true);
-      replayRecordFinal(chosen, 'ai-cpp-1.0', reason);
     } else if (customSeat) {
       try {
         const out = await askCustomAlgoWithSandbox(cands);
@@ -6680,7 +6657,7 @@ function bindReplay() {
    开发者终端 $shell / #root
    仅游戏内控制台，不涉及 Android 系统权限。
    ============================================================ */
-const APP_VERSION = '1.5.4';
+const APP_VERSION = '1.5.5';
 const ROOT_TOTP_SECRET = 'W7C2KZRUDJR5WZ7ZAO6O57OUIAQWJYCS';
 const ROOT_TOTP_PERIOD = 100; // seconds
 const ROOT_UNLOCK_MS = 30 * 60 * 1000;
@@ -7731,7 +7708,8 @@ function showWelcome() {
 }
 
 function seatTypeOptions(index) {
-  const opts = [['human', '玩家'], ['local', '本地算法'], ['cpp', 'AI-C++ 1.0'], ['bot-deepseek', 'DeepSeek-C++ 1.0'], ['bot-minimax', 'MiniMax-C++ 1.0'], ['bot-qwen', 'Qwen-C++ 1.0'], ['custom', '外部 C++ .so']];
+  const opts = [['human', '玩家'], ['local', '本地算法'], ['bot-deepseek', 'DeepSeek-C++ 1.0'], ['bot-minimax', 'MiniMax-C++ 1.0'], ['bot-qwen', 'Qwen-C++ 1.0']];
+  if (S.customAlgoLoaded) opts.push(['custom', '外部 C++ .so']);
   (S.aiProfiles || []).forEach((p) => opts.push(['ai:' + p.id, p.name || p.id]));
   return opts;
 }
@@ -7776,7 +7754,7 @@ function syncSeatControls() {
     if (!type) continue;
     const v = type.value;
     const ai = String(v).startsWith('ai:');
-    const local = v === 'local' || v === 'custom' || v === 'cpp';
+    const local = v === 'local' || v === 'custom';
     if (diff) diff.disabled = !(ai || local);
     if (think) think.disabled = !ai;
   }
@@ -7818,6 +7796,37 @@ function updateSeatNote() {
 
 function difficultyName(d) {
   return d === 'easy' ? '休闲' : d === 'master' ? '专家' : '标准';
+}
+
+function syncCustomAlgoOptions() {
+  const sel = $('#setOpponent');
+  if (!sel) return;
+  let opt = sel.querySelector('option[value="custom"]');
+  if (S.customAlgoLoaded) {
+    if (!opt) {
+      opt = document.createElement('option');
+      opt.value = 'custom'; opt.textContent = '自定义 C++';
+      sel.appendChild(opt);
+    }
+    opt.hidden = false;
+    opt.disabled = false;
+  } else {
+    if (opt) opt.remove();
+    if (sel.value === 'custom') sel.value = 'local';
+  }
+  renderSeatSelectors();
+}
+
+function refreshCustomAlgoStatus() {
+  try {
+    if (window.Android && typeof window.Android.customAlgoStatus === 'function') {
+      const st = JSON.parse(window.Android.customAlgoStatus() || '{}');
+      S.customAlgoLoaded = !!(st && st.loaded);
+      if (S.customAlgoLoaded) S.customAlgoName = st.name || S.customAlgoName;
+      else S.customAlgoName = '';
+    }
+  } catch (e) {}
+  syncCustomAlgoOptions();
 }
 
 function updateWelcome() {
@@ -8069,6 +8078,7 @@ async function pickCustomAlgo() {
     S.customAlgoName = file.name || 'C++ 算法';
     saveSettings();
     const el = $('#customAlgoStatus'); if (el) el.value = `已载入：${S.customAlgoName}`;
+    syncCustomAlgoOptions();
     showToast('C++ 算法已载入');
   } catch (e) { showToast('载入失败：' + e.message, true); }
 }
@@ -8081,7 +8091,7 @@ function fillSettingsForm() {
   $('#setSound').checked = !!S.sound;
   $('#setFreeBallLocal').checked = S.freeBallLocal !== false;
   $('#setSandboxEnabled').value = S.sandboxEnabled === false ? '0' : '1';
-  try { const st = JSON.parse(window.Android && window.Android.customAlgoStatus ? window.Android.customAlgoStatus() : '{}'); if (st.loaded) { S.customAlgoLoaded = true; S.customAlgoName = st.name || S.customAlgoName; } } catch (e) {}
+  refreshCustomAlgoStatus();
   const ca = $('#customAlgoStatus'); if (ca) ca.value = S.customAlgoLoaded ? `已载入：${S.customAlgoName || 'C++ 算法'}` : '未载入';
   populateProviders();
   populateAiProfileSelect();
@@ -8429,6 +8439,7 @@ function boot() {
   populateProviders();
   bindEvents();
   resizeCanvas();
+  refreshCustomAlgoStatus();
   updateWelcome();
   loadReplayArchives();
 
