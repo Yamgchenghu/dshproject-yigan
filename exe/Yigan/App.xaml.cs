@@ -31,6 +31,15 @@ public partial class App : Application
         };
         var cmdArgs = Environment.GetCommandLineArgs();
 
+        // 浏览器模式（无 WebView2 时的回退）需要本进程在后台常驻做本地服务，
+        // 主窗口会被隐藏。默认 ShutdownMode 是 OnMainWindowClose，
+        // 主窗口一隐藏/关闭进程就退出，浏览器随即 ERR_CONNECTION_REFUSED，
+        // 所以这里一开始就改成显式关闭，由浏览器退出时主动 Shutdown。
+        // 统一设为显式关闭：正常模式下由 MainWindow.Closing 主动 Shutdown，
+        // 浏览器模式下由「浏览器进程退出」回调主动 Shutdown。
+        // 这样无论走哪条路径，后台服务都不会因为窗口隐藏而提前消失。
+        ShutdownMode = ShutdownMode.OnExplicitShutdown;
+
         // 安装 / 卸载：安装包就是本 exe 自身，不额外打包一层安装器，
         // 因此目标机不需要 .NET 运行时（本程序是 self-contained）。
         if (HasFlag(cmdArgs, "--uninstall"))

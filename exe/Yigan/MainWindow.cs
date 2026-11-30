@@ -35,7 +35,9 @@ public partial class MainWindow : Window
 
         Loaded += OnLoaded;
         PreviewKeyDown += OnKeyDown;
-        Closing += (_, _) => { try { _bridge?.Shutdown(); } catch { } };
+        // ShutdownMode 是 OnExplicitShutdown（浏览器模式需要后台常驻），
+        // 所以正常关窗时要主动退出应用，否则进程会残留。
+        Closing += (_, _) => { try { _bridge?.Shutdown(); } catch { } try { Application.Current.Shutdown(0); } catch { } };
     }
 
     /// <summary>强制走浏览器模式（诊断用：模拟没有 WebView2 的目标机）。</summary>
@@ -140,7 +142,10 @@ public partial class MainWindow : Window
                 });
                 if (ok)
                 {
-                    // 浏览器窗口已经接管界面，本窗口隐藏即可（进程要留着做代理）
+                    // 浏览器窗口已经接管界面。本进程必须继续存活，它才是本地服务（页面 + 局域网代理）。
+                    // ShutdownMode 默认是 OnMainWindowClose，所以这里改成显式关闭，
+                    // 否则主窗口一隐藏/关闭，整个进程就退了，浏览器随即 ERR_CONNECTION_REFUSED。
+                    try { Application.Current.ShutdownMode = ShutdownMode.OnExplicitShutdown; } catch { }
                     try { Hide(); } catch { }
                     return;
                 }

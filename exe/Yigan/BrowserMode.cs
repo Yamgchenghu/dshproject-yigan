@@ -121,7 +121,7 @@ public static class BrowserMode
         {
             _host = new WebHost();
             _host.ApiHandler = (method, path, body) => BrowserApi.Handle(bridge, method, path, body);
-            _host.Start(webRoot, 0, Program.ExeVersion);
+            var startJson = _host.Start(webRoot, 0, Program.ExeVersion);
             var url = "http://127.0.0.1:" + _host.Port + "/index.html?bridge=" + _host.Port;
 
             // 独立的浏览器配置目录，避免和用户日常浏览混在一起
@@ -156,10 +156,42 @@ public static class BrowserMode
             _browser = Process.Start(psi);
             if (_browser == null) return false;
 
-            // 浏览器关掉后本进程也退出
+            // 关键：Chromium 系浏览器启动后会立刻 fork 出真正的浏览器进程，
+            // 我们拿到的这个 Process 很快 Exit，直接 WaitForExit 会误判「用户关掉了浏览器」，
+            // 导致后台服务被停掉，浏览器随即 ERR_CONNECTION_REFUSED。
+            // 所以改为轮询：确认浏览器窗口真正消失（连续一段时间没有该浏览器的窗口）后才退出。
             _watch = new Thread(() =>
             {
-                try { _browser.WaitForExit(); } catch { }
+                try
+                {
+                    // 先等它把真正的进程拉起来
+                    Thread.Sleep(3000);
+                    string procName = Path.GetFileNameWithoutExtension(b.Path);
+                    int goneTicks = 0;
+                    while (goneTicks < 6)   // 连续 6 次（约 6 秒）没有窗口才认为已关闭
+                    {
+                        Thread.Sleep(1000);
+                        bool alive = false;
+                        try
+                        {
+                            foreach (var p in Process.GetProcessesByName(procName))
+                            {
+                                try
+                                {
+                                    if (!p.HasExited && p.MainWindowHandle != IntPtr.Zero)
+                                    {
+                                        alive = true;
+                                        break;
+                                    }
+                                }
+                                catch { }
+                            }
+                        }
+                        catch { }
+                        if (alive) goneTicks = 0; else goneTicks++;
+                    }
+                }
+                catch { }
                 try { _host?.Stop(); } catch { }
                 try { onBrowserExit?.Invoke(); } catch { }
             })
