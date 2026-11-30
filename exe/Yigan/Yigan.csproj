@@ -35,6 +35,9 @@
     <EmbeddedResource Include="..\..\web\style.css" Link="Web\style.css" />
     <EmbeddedResource Include="..\..\web\peerjs.min.js" Link="Web\peerjs.min.js" />
     <EmbeddedResource Include="..\..\web\icon.png" Link="Web\icon.png" />
+    <EmbeddedResource Include="BuiltinAlgo\deepseek.dll" Link="BuiltinAlgo\deepseek.dll" />
+    <EmbeddedResource Include="BuiltinAlgo\qwen.dll" Link="BuiltinAlgo\qwen.dll" />
+    <EmbeddedResource Include="BuiltinAlgo\minimax.dll" Link="BuiltinAlgo\minimax.dll" />
   </ItemGroup>
 
 </Project>

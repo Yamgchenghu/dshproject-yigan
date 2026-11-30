@@ -99,6 +99,8 @@ public static class NativeShim
     customAlgoStatus: function () { return call('bridge', 'CustomAlgoStatus', [], '{\""loaded\"":false,\""name\"":\""\"",\""error\"":\""\u539f\u751f\u63a5\u53e3\u4e0d\u53ef\u7528\""}'); },
     customAlgoChoose: function (stateJson) { return call('bridge', 'CustomAlgoChoose', [String(stateJson || '')], '{\""status\"":-1,\""text\"":\""\"",\""error\"":\""\u539f\u751f\u63a5\u53e3\u4e0d\u53ef\u7528\""}'); },
     pickCustomAlgo: function () { return call('bridge', 'PickCustomAlgo', [], null); },
+    builtinAlgoList: function () { return call('bridge', 'BuiltinAlgoList', [], '[]'); },
+    builtinAlgoLoad: function (name) { return call('bridge', 'BuiltinAlgoLoad', [String(name || '')], null); },
     replayArchiveDir: function () { return call('bridge', 'ReplayArchiveDir', [], ''); },
     saveReplayArchive: function (name, content) { return call('bridge', 'SaveReplayArchive', [String(name || ''), String(content || '')], 'ERR:no native'); },
     listReplayArchives: function () { return call('bridge', 'ListReplayArchives', [], '[]'); },

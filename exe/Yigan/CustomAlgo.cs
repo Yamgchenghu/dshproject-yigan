@@ -145,6 +145,69 @@ public static class CustomAlgo
 
     public static string Status() => StatusJson(_loaded, "");
 
+    // ---------------------------------------------------------------- 内置算法
+    /// <summary>
+    /// 内置算法清单。这些是「一杆清台 AI 算法对抗赛」的优胜作品，
+    /// 编译成 DLL 后以嵌入资源的形式打包进 EXE，用户开箱即用，不需要另外下载插件。
+    ///
+    /// 名字 → 资源名。资源名规则：Yigan.BuiltinAlgo.&lt;名字&gt;.dll
+    /// </summary>
+    public static readonly string[] BuiltinNames = { "deepseek", "qwen", "minimax" };
+
+    /// <summary>内置算法的展示名。</summary>
+    public static string BuiltinLabel(string name) => name switch
+    {
+        "deepseek" => "DeepSeek V4.1 Flash High",
+        "qwen"     => "Qwen4-Max Low",
+        "minimax"  => "MiniMax M3.1 Flash High",
+        _          => name,
+    };
+
+    /// <summary>把内置算法解包到插件目录，返回 DLL 路径；失败返回 null。</summary>
+    public static string ExtractBuiltin(string name)
+    {
+        try
+        {
+            if (Array.IndexOf(BuiltinNames, name) < 0) return null;
+            var dir = Path.Combine(Paths.DataDir, "builtin-algo");
+            Directory.CreateDirectory(dir);
+            var target = Path.Combine(dir, name + ".dll");
+
+            // 已经解包过且大小一致就直接复用
+            var asm = typeof(CustomAlgo).Assembly;
+            using var stream = asm.GetManifestResourceStream("Yigan.BuiltinAlgo." + name + ".dll");
+            if (stream == null) return null;
+            if (File.Exists(target) && new FileInfo(target).Length == stream.Length) return target;
+
+            using (var fs = File.Create(target)) stream.CopyTo(fs);
+            return target;
+        }
+        catch { return null; }
+    }
+
+    /// <summary>加载指定名字的内置算法。</summary>
+    public static string LoadBuiltin(string name)
+    {
+        var path = ExtractBuiltin(name);
+        if (path == null) return StatusJson(false, "内置算法不存在：" + name);
+        return Load(path, BuiltinLabel(name));
+    }
+
+    /// <summary>列出内置算法（供页面显示）。返回 JSON 数组字符串。</summary>
+    public static string BuiltinListJson()
+    {
+        var sb = new StringBuilder("[");
+        for (int i = 0; i < BuiltinNames.Length; i++)
+        {
+            if (i > 0) sb.Append(',');
+            sb.Append("{\"id\":").Append(Json.Str(BuiltinNames[i]));
+            sb.Append(",\"label\":").Append(Json.Str(BuiltinLabel(BuiltinNames[i])));
+            sb.Append('}');
+        }
+        sb.Append(']');
+        return sb.ToString();
+    }
+
     private static string StatusJson(bool ok, string error)
     {
         var sb = new StringBuilder();

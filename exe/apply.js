@@ -133,6 +133,25 @@ const exportBlock = [
 game = game.replace(/\r?\n  CAPS, PROTOCOLS, PLATFORM[\s\S]*?\n\};/g, '\n};');
 game = game.replace(EXPORT_ANCHOR, EXPORT_ANCHOR + '\r\n' + exportBlock);
 
+/* ---------- 内置 C++ 算法：不接 API key 也能玩 ---------- */
+{
+  const snip = path.join(__dirname, 'snippets', 'builtin-algo-autoload.js');
+  if (fs.existsSync(snip)) {
+    const code = fs.readFileSync(snip, 'utf8').trim();
+    // 挂在 IIFE 末尾之前，保证 __billiards 已导出、DOM 已就绪
+    const TAIL = '\r\n})();';
+    const lastTail = game.lastIndexOf(TAIL);
+    if (lastTail > 0 && !game.includes('__builtinAlgoReady')) {
+      game = game.slice(0, lastTail) + '\r\n' + code + '\r\n' + game.slice(lastTail);
+      console.log('game.js: 内置算法自动加载已注入');
+    } else if (game.includes('__builtinAlgoReady')) {
+      console.log('game.js: 内置算法已存在，跳过');
+    } else {
+      console.log('warn: 未找到 IIFE 结尾，内置算法未注入');
+    }
+  }
+}
+
 fs.writeFileSync(gamePath, game, 'utf8');
 console.log('game.js patched');
 

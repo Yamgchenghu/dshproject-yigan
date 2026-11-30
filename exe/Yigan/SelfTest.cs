@@ -95,8 +95,15 @@ public static class SelfTest
             C("customAlgo.choose", "(function(){ try { var r = window.Android.customAlgoChoose(JSON.stringify({candidates:[['A7','A8']],balls:[]})); return String(r).slice(0,160); } catch(e) { return 'EX:' + e.message; } })()",
                 v => v.StartsWith("EX:") ? "调用抛异常：" + v
                    : (v.Contains("未加载") ? null   // 没装插件时返回「未加载」是正常的，不算失败
-                   : (v.Contains("\"id\"") || v.Contains("\"error\"") ? null : "返回不是 JSON：" + v))),            C("chooseBt", "(function(){ " + B + ".chooseProtocol('bt'); var m = document.getElementById('btModal'); var shown = m.classList.contains('show'); m.classList.remove('show'); return 'btModal=' + shown + '|bt=' + " + B + ".CAPS.bt; })()",
+                   : (v.Contains("\"id\"") || v.Contains("\"error\"") || v.Contains("\"angle\"") ? null : "返回不是 JSON：" + v))),            C("chooseBt", "(function(){ " + B + ".chooseProtocol('bt'); var m = document.getElementById('btModal'); var shown = m.classList.contains('show'); m.classList.remove('show'); return 'btModal=' + shown + '|bt=' + " + B + ".CAPS.bt; })()",
                 v => v.Contains("btModal=true") && v.Contains("bt=true") ? null : "蓝牙面板未打开"),
+
+            // 内置算法：三个对抗赛优胜作品打包在 EXE 里，验证能列出、能加载、能决策。
+            C("builtinAlgo.list", "window.Android.builtinAlgoList()",
+                v => v.Contains("deepseek") && v.Contains("qwen") && v.Contains("minimax") ? null : "内置算法列表不对：" + v),
+            C("builtinAlgo.load", "(function(){ try { var r = window.Android.builtinAlgoLoad('deepseek'); return String(r).slice(0,200); } catch(e) { return 'EX:' + e.message; } })()",
+                v => v.StartsWith("EX:") ? "调用抛异常：" + v
+                   : (v.Contains("\"loaded\":true") ? null : "加载失败：" + v)),
             C("chooseCross", "(function(){ " + B + ".chooseProtocol('cross'); var r = document.getElementById('lanTitle').textContent + '|web=' + " + B + ".LAN.web + '|code=' + !document.getElementById('lanWebHostRow').hidden; " + B + ".LAN.web = false; return r; })()",
                 v => v.Contains("跨端联机") && v.Contains("web=true") && v.Contains("code=true") ? null : "跨端面板状态错误"),
             C("versionLabel", "document.getElementById('versionTap').textContent", Equals("v" + Program.ExeVersion)),
