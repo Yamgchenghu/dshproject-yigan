@@ -4198,90 +4198,6 @@ window.__nativeAdbStatus = function (json) {
   } else { ADB_LAN.autoJoined = false; }
 };
 
-function adbBridge() {
-  return !!(window.Android && typeof window.Android.usbTransportInit === 'function');
-}
-
-function adbStatusText() {
-  let st = {};
-  try {
-    st = JSON.parse((window.Android.usbTransportStatus && window.Android.usbTransportStatus()) || '{}');
-  } catch (e) { /* ignore */ }
-  const head = st.adbFound ? '已找到 adb' : '未找到 adb.exe';
-  const devices = (st.devices || 0) + ' 台设备';
-  const mode = st.mode ? ('模式 ' + st.mode) : '';
-  const msg = st.message || st.hint || '';
-  const tail = (st.log || '').trim().split('\n').slice(-4).join('\n');
-  return [head, devices, mode, msg].filter(Boolean).join(' · ') + (tail ? '\n' + tail : '');
-}
-
-function refreshAdbStatus() {
-  const el = $('#adbStatus');
-  if (!el) return;
-  if (!adbBridge()) { el.textContent = 'ADB 隧道仅在 EXE 内可用'; return; }
-  el.textContent = adbStatusText();
-}
-
-function openAdbModal() {
-  if (!adbBridge()) { showToast('ADB 隧道需要 EXE', true); return; }
-  openModal('adbModal');
-  refreshAdbStatus();
-}
-
-/* 「本机作为 ADB Host」按钮在 EXE 下改为：开服并建立 adb reverse 隧道（手机连进来）。 */
-function adbStart() {
-  if (!adbBridge()) { showToast('ADB 隧道需要 EXE', true); return; }
-  // 上游 1.4.49 的防连点：2.5 秒内不接受重复点击，避免重复建隧道
-  const btn = $('#adbConnectBtn');
-  if (btn && btn.disabled) return;
-  if (btn) { btn.disabled = true; setTimeout(() => { if (btn) btn.disabled = false; }, 2500); }
-  LAN.web = false;
-  LAN.proto = 'adb';
-  const cb = $('#lanWebMode');
-  if (cb) { cb.checked = false; cb.disabled = false; }
-  const el = $('#adbStatus');
-  try {
-    if (!LAN.hostRunning) lanStartHost();
-    if (!LAN.hostRunning) { if (el) el.textContent = 'ADB：开服失败，无法建立反向隧道'; return; }
-    const r = JSON.parse(window.Android.usbTransportInit('host') || '{}');
-    refreshAdbStatus();
-    if (!r.ok) {
-      const why = r.message || r.error || 'adb reverse 失败';
-      if (el) el.textContent = 'ADB：' + why;
-      showToast(why, true);
-      return;
-    }
-    if (el) el.textContent = 'ADB：反向隧道已建立，手机连 127.0.0.1:' + LAN.port;
-    showToast('隧道已建立，手机连 127.0.0.1:' + LAN.port);
-  } catch (e) {
-    showToast('ADB 开服失败：' + (e && e.message ? e.message : e), true);
-  }
-}
-
-/* 「ADB 通了，加入 127.0.0.1:8765」：EXE 侧先 forward 到手机，再按上游逻辑加入。 */
-async function adbJoin() {
-  if (!adbBridge()) { showToast('ADB 隧道需要 EXE', true); return; }
-  LAN.web = false;
-  LAN.proto = 'adb';
-  const cb = $('#lanWebMode');
-  if (cb) { cb.checked = false; cb.disabled = false; }
-  const el = $('#adbStatus');
-  try {
-    const r = JSON.parse(window.Android.usbTransportInit('guest') || '{}');
-    refreshAdbStatus();
-    if (!r.ok) {
-      const why = r.message || r.error || 'adb forward 失败';
-      if (el) el.textContent = 'ADB：' + why;
-      showToast(why, true);
-      return;
-    }
-    try { closeModal('adbModal'); } catch (e) { /* ignore */ }
-    $('#lanJoinAddr').value = '127.0.0.1:8765';
-    await lanJoin();
-  } catch (e) {
-    showToast('ADB 加入失败：' + (e && e.message ? e.message : e), true);
-  }
-}
 function openAdbModal() {
   if (!window.Android || typeof window.Android.adbUsbStart !== 'function') { showToast('ADB Host 仅在 APK 内可用', true); return; }
   openModal('adbModal');
@@ -4391,127 +4307,6 @@ function btStop() {
   BT_LAN.role = null; BT_LAN.connected = false; BT_LAN.requests = []; BT_LAN.pending.clear();
 }
 
-/* ---------------- 平台能力检测（APK / EXE / 浏览器） ---------------- */
-/* ---------------- 平台能力检测（APK / EXE / 浏览器） ---------------- */
-const EXE_NATIVE = (() => {
-  try {
-    if (window.YiganNative && window.YiganNative.isExe) return window.YiganNative;
-  } catch (e) { /* ignore */ }
-  return null;
-})();
-
-const PLATFORM = (() => {
-  if (EXE_NATIVE) return 'exe';
-  if (window.Android && typeof window.Android.lanStart === 'function') return 'apk';
-  return 'web';
-})();
-
-const CAPS = (() => {
-  const native = !!(window.Android && typeof window.Android.lanStart === 'function');
-  const exe = !!EXE_NATIVE;
-  const btNative = !!(window.Android && typeof window.Android.btHostStart === 'function');
-  const discoverNative = !!(window.Android && typeof window.Android.discoverHost === 'function');
-  // ADB 隧道：EXE 用 adb forward/reverse 把 127.0.0.1:8765 接到手机，走 USB 线不经过 Wi-Fi
-  let adbFound = false, adbDevices = 0;
-  if (exe) {
-    try {
-      const st = window.YiganNative.adb ? window.YiganNative.adb() : {};
-      adbFound = !!st.adbFound;
-      adbDevices = st.devices || 0;
-    } catch (e) { adbFound = false; }
-  }
-  // 1.4.36 起上游已移除 USB 裸数据接口，这里同步移除，不再对外宣称可用
-  return {
-    platform: PLATFORM,
-    exe,
-    lan: native,
-    cross: typeof window.Peer === 'function',
-    discover: discoverNative,
-    bt: btNative,
-    adb: !!(exe && adbFound),
-    adbDevices,
-  };
-})();
-
-/* 1.4.37 上游误删了这个定义（多处仍在调用），这里补回来，否则 updateLanUI/lanJoin 全部抛错。 */
-function webLanEnabled() { const cb = document.getElementById('lanWebMode'); return !!(cb && cb.checked); }
-
-function exeVersion() {
-  try {
-    if (EXE_NATIVE && EXE_NATIVE.version) return EXE_NATIVE.version;
-  } catch (e) { /* ignore */ }
-  return '';
-}
-
-function platformTag() {
-  if (CAPS.exe) return 'EXE ' + (exeVersion() || APP_VERSION);
-  if (CAPS.platform === 'apk') return 'APK ' + APP_VERSION;
-  return 'WEB ' + APP_VERSION;
-}
-
-/* 1.4.36 起 USB 裸数据接口已移除；「局域网 / USB 网络共享 / 热点」统一走
-   主机 IP 直连的 HTTP 通道，不再有独立协议项。 */
-const PROTOCOLS = {
-  cross: { label: '跨端联机', web: true, kind: 'peer' },
-  lan: { label: '局域网 / USB 网络共享 / 热点', web: false, kind: 'http' },
-  bt: { label: '蓝牙', web: false, kind: 'bt' },
-  adb: { label: 'USB-C ADB 隧道', web: false, kind: 'adb' },
-};
-
-/* 网卡类型提示：USB 网络共享在 Windows 上表现为一张 usb 类网卡。 */
-const ADAPTER_HINTS = {
-  usbnet: { adapter: 'usb', miss: '未检测到 USB 网络共享网卡：请先在手机开启「USB 网络共享」，插好数据线。' },
-};
-
-function protocolSupported(p) {
-  switch (p) {
-    case 'cross': return CAPS.cross;
-    case 'lan': return CAPS.lan;
-    case 'bt': return CAPS.bt;
-    case 'adb': return CAPS.adb;
-    default: return false;
-  }
-}
-
-function protocolReason(p) {
-  switch (p) {
-    case 'bt':
-      if (CAPS.bt) return '';
-      return CAPS.exe ? '蓝牙需要 Windows 蓝牙适配器与已配对设备' : '蓝牙需要 APK 或 EXE 原生通道';
-    case 'adb':
-      if (CAPS.adb) return '';
-      if (!CAPS.exe) return 'ADB 隧道需要 EXE';
-      return '未找到 adb.exe 或手机：请安装 Android Platform Tools 并开启 USB 调试';
-    case 'cross': return CAPS.cross ? '' : 'PeerJS 未加载，无法跨端联机';
-    case 'lan':
-      if (CAPS.lan) return '';
-      return '浏览器版只能用跨端联机';
-    default: return '未知联机方式';
-  }
-}
-
-function adapterHint(proto) {
-  const d = ADAPTER_HINTS[proto];
-  if (!d || !EXE_NATIVE) return '';
-  let info;
-  try { info = EXE_NATIVE.adapters(proto); } catch (e) { return ''; }
-  const list = (info && info.adapters) || [];
-  const hit = list.filter((a) => a.kind === d.adapter);
-  if (!hit.length) return d.miss;
-  return '使用网卡：' + hit.map((a) => a.label + ' ' + a.ip).join('、');
-}
-
-function exeAdapters() {
-  if (!EXE_NATIVE) return [];
-  try {
-    const info = EXE_NATIVE.adapters('');
-    return (info && info.adapters) || [];
-  } catch (e) { return []; }
-}
-
-/* 蓝牙：APK 用 RFCOMM，EXE 用 Windows 蓝牙 RFCOMM，同一帧格式
-   （4 字节大端长度 + UTF-8 JSON），因此两边可以直接互通。 */
-function btSupported() { return !!(window.Android && typeof window.Android.btHostStart === 'function'); }
 function lanClientName(id) {
   const c = LAN.clients.get(id);
   return c ? c.name : (id === 'host' ? '房主' : '玩家');
@@ -4635,8 +4430,10 @@ function renderLanSandbox() {
 }
 
 function updateLanUI() {
+  renderLanSandbox();
   const hostBtn = $('#lanHostBtn');
   const webHostBtn = $('#lanWebHostBtn');
+  const hostStatus = $('#lanHostStatus');
   const addr = $('#lanAddress');
   const hostNew = $('#lanHostNew');
   const leave = $('#lanLeave');
@@ -4656,20 +4453,10 @@ function updateLanUI() {
   if (webHostBtn) { webHostBtn.disabled = !!LAN.hostRunning; webHostBtn.textContent = LAN.hostRunning ? '配对码已生成' : '生成配对码'; }
   if (hostNew) hostNew.hidden = !(G && G.net && G.net.role === 'host');
   if (leave) leave.hidden = !(LAN.role || LAN.hostRunning);
-
-  const title = $('#lanTitle');
-  if (title) title.textContent = LAN.bt ? '蓝牙联机' : (webMode ? '跨端联机' : '局域网联机');
-  const protoName = $('#lanProtoName');
-  if (protoName) protoName.textContent = LAN.bt ? '蓝牙 RFCOMM' : (webMode ? 'PeerJS 配对码' : '主机 IP 直连');
-
   if (LAN.hostRunning) {
-    if (LAN.bt) {
-      lanStatus('#lanHostStatus', LAN.connected ? `已连接：${LAN.guestName}` : '等待蓝牙连接…', LAN.connected ? 'ok' : '');
-    } else if (LAN.connected) lanStatus('#lanHostStatus', `已连接：${LAN.guestName}`, 'ok');
+    if (LAN.connected) lanStatus('#lanHostStatus', `已连接：${LAN.guestName}`, 'ok');
     else lanStatus('#lanHostStatus', webMode ? '等待另一台设备输入配对码…' : '等待玩家加入…', '');
-    if (LAN.bt) {
-      addr.textContent = '蓝牙 RFCOMM 通道\n已配对设备可直接加入';
-    } else if (LAN.web) {
+    if (LAN.web) {
       addr.textContent = LAN.code ? `配对码：${LAN.code}
 在另一台设备选“跨端联机”并输入此码` : '正在生成配对码…';
     } else {
@@ -4692,8 +4479,10 @@ function updateLanUI() {
     joinBtn.textContent = LAN.connecting ? '连接中…' : (webMode ? '加入配对码' : '连接服务器');
   }
   if (G && G.net && G.net.role === 'guest' && LAN.connected) {
-    lanStatus('#lanJoinStatus', LAN.bt ? '已连接 · 蓝牙' : (LAN.web ? `已连接 · 配对码 ${LAN.code}` : `已连接 ${LAN.hostUrl.replace('http://', '')}`), 'ok');
+    lanStatus('#lanJoinStatus', LAN.web ? `已连接 · 配对码 ${LAN.code}` : `已连接 ${LAN.hostUrl.replace('http://', '')}`, 'ok');
   }
+  const adbBadge = $('#adbLogBadge');
+  if (adbBadge) adbBadge.hidden = !(ADB_LAN.active || (window.Android && typeof window.Android.adbUsbStatus === 'function' && LAN.role));
   const badge = $('#roomBadge');
   if (badge) {
     if (LAN.hostRunning) {
@@ -4701,10 +4490,12 @@ function updateLanUI() {
       badge.textContent = LAN.bt ? `蓝牙房 · ${modeName(S.mode)}` : (LAN.web ? `房间 ${LAN.code} · ${modeName(S.mode)}` : `${(LAN.ips[0] || '本机')}:${LAN.port} · ${modeName(S.mode)}`);
     } else if (G && G.net && G.net.role === 'guest') {
       badge.hidden = false;
-      badge.textContent = LAN.bt ? '蓝牙已加入' : (LAN.web ? `已加入 ${LAN.code}` : `已加入 ${LAN.hostUrl.replace('http://', '')}`);
+      badge.textContent = LAN.web ? `已加入 ${LAN.code}` : `已加入 ${LAN.hostUrl.replace('http://', '')}`;
     } else badge.hidden = true;
   }
-}function openBtModal() {
+}
+
+function openBtModal() {
   if (!btBridge()) { showToast('蓝牙联机仅在 APK 内可用', true); return; }
   const st = $('#btStatus');
   if (st) st.textContent = '未连接';
@@ -4801,56 +4592,27 @@ async function btJoin() {
 function openProtocolModal() {
   if (!G) return;
   if (G.net) { openLanModal(G.net.role === 'host' ? 'host' : 'join'); return; }
+  const native = lanBridge();
   $$('#protocolModal [data-proto]').forEach((b) => {
     const p = b.dataset.proto;
-    const ok = protocolSupported(p);
-    b.classList.toggle('disabled', !ok);
-    b.disabled = !ok;
-    b.classList.toggle('ok', ok);
-    let tag = b.querySelector('.tag');
-    if (!ok) {
-      const reason = protocolReason(p);
-      if (!tag) {
-        tag = document.createElement('span');
-        tag.className = 'tag';
-        b.appendChild(tag);
-      }
-      tag.textContent = reason;
-      b.title = reason;
-    } else if (tag) {
-      tag.remove();
-      b.title = '';
-    }
+    b.classList.toggle('disabled', p === 'cross' ? false : !native);
+    b.disabled = b.classList.contains('disabled');
   });
-  const note = $('#protocolNote');
-  if (note) {
-    const tips = [];
-    if (CAPS.exe) {
-      tips.push('EXE 版内置全部通道；局域网 / USB 网络共享 / 热点可与 APK 互通。');
-    } else if (CAPS.platform === 'apk') {
-      tips.push('APK 版支持局域网、USB 网络共享、热点与蓝牙。');
-    } else {
-      tips.push('HTML 版只能用跨端联机；局域网 / USB / 热点 / 蓝牙需要 APK 或 EXE。');
-    }
-    if (CAPS.exe && !CAPS.bt) tips.push('未检测到可用蓝牙适配器，蓝牙联机不可用。');
-    note.textContent = tips.join(' ');
-  }
   openModal('protocolModal');
-}function chooseProtocol(p) {
-  if (!protocolSupported(p)) {
-    showToast(protocolReason(p) || '该通道不可用', true);
-    return;
-  }
+}
+
+function chooseProtocol(p) {
   if (p === 'bt') { closeModal('protocolModal'); openBtModal(); return; }
   if (p === 'adb') { closeModal('protocolModal'); openAdbModal(); return; }
+  if (p !== 'cross' && !lanBridge()) { showToast('HTML 版只能用跨端联机', true); return; }
   const cb = $('#lanWebMode');
   if (cb) { cb.checked = p === 'cross'; cb.disabled = false; }
   LAN.web = p === 'cross';
-  LAN.proto = p;
   closeModal('protocolModal');
   openLanModal('host');
-  updateLanUI();
-}function openLanModal(tab) {
+}
+
+function openLanModal(tab) {
   if (!G) return;
   if (G.net) tab = G.net.role === 'host' ? 'host' : 'join';
   lanSwitchTab(tab || 'host');
@@ -6977,7 +6739,7 @@ function updateDevUI() {
     state.classList.toggle('on', dev);
   }
   const ver = $('#versionTap');
-  if (ver) { ver.textContent = 'v' + (CAPS.exe ? (exeVersion() || APP_VERSION) : APP_VERSION); ver.title = platformTag() + ' · 连续点击 7 次开启开发者模式'; }
+  if (ver) ver.textContent = 'v' + APP_VERSION;
 }
 function handleVersionTap() {
   if (devEnabled()) { showToast('开发者模式已开启 · 菜单 → 开发者终端'); return; }
@@ -8598,11 +8360,6 @@ window.__billiards = {
   setPaused(v) { paused = !!v; },
   S, encryptReplayText, decryptReplayText, compactReplay, expandCompactReplay,
   buildBallInHandCandidates, ballInHandPlacements, chooseAiCuePosition, applyCandidateCue, stateForModel, recordApiFailure, apiConnCount, apiRespCount, apiFailureError,
-  CAPS, PROTOCOLS, PLATFORM, protocolSupported, protocolReason, adapterHint, exeAdapters, platformTag,
-  openProtocolModal, chooseProtocol, updateLanUI, lanStartHost, lanJoin, lanLeave, EXE_NATIVE,
-  httpPost, httpGet, lanPost, lanPollHost, lanHandleHostRequest, BT_LAN, btBridge, btPoll, btReply, btStop, discoverLanHost,
-  adbBridge, openAdbModal, refreshAdbStatus, adbJoin, adbStart,
-  get __appVersion() { return APP_VERSION; }, get __netVersion() { return LAN_NET_VERSION; },
 };
 
 })();

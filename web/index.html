@@ -308,10 +308,10 @@
     <div class="protocol-list">
       <button data-proto="cross"><b>跨端联机</b><small>APK / 网页，PeerJS 配对码；需要互联网信令</small></button>
       <button data-proto="lan"><b>局域网 / USB-C / 热点</b><small>Wi-Fi、USB 网络共享或手机热点，统一主机 IP 直连</small></button>
-      <button data-proto="bt"><b>蓝牙</b><small>经典蓝牙 RFCOMM，APK↔APK / APK↔EXE</small></button>
+      <button data-proto="bt"><b>蓝牙</b><small>APK↔APK，经典蓝牙 RFCOMM</small></button>
       <button data-proto="adb"><b>ADB（USB）</b><small>APK→APK，本机做 ADB Host，另一台开 USB 调试</small></button>
     </div>
-    <p class="protocol-note" id="protocolNote">HTML 版只能用跨端联机；USB/热点/蓝牙需要 APK。</p>
+    <p class="protocol-note">HTML 版只能用跨端联机；USB/热点/蓝牙需要 APK。</p>
   </div>
 </div>
 
@@ -364,7 +364,7 @@
 <div class="overlay" id="lanModal">
   <div class="modal lan">
     <div class="modal-head">
-      <div><div class="eyebrow">LAN PLAY</div><h2 id="lanTitle">局域网联机</h2><div class="lan-proto" id="lanProtoName">主机 IP 直连</div></div>
+      <div><div class="eyebrow">LAN PLAY</div><h2>局域网联机</h2></div>
       <button class="x" data-close="lanModal">✕</button>
     </div>
     <div class="lan-tabs" id="lanTabs">
