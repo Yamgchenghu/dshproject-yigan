@@ -6694,7 +6694,7 @@ async function saveEncryptedArchive() {
 }
 
 async function importReplayArchive() {
-  const file = await pickOpenFile('*/*');
+  const file = await pickOpenFile(CAPS.exe ? '.dll' : '*/*');
   if (!file.ok) {
     if (file.error !== 'canceled') showToast('导入失败：' + (file.error || '无法读取'), true);
     return;
@@ -7935,7 +7935,7 @@ function updateWelcome() {
 
 function startGame() {
   S.seats = readSeatsFromUI().map((seat) => seat.type === 'lan' ? { ...seat, type: 'human' } : seat);
-  if (S.seats.some((seat) => seat.type === 'custom') && !S.customAlgoLoaded) { showToast('请先在设置中载入 C++ .so', true); return; }
+  if (S.seats.some((seat) => seat.type === 'custom') && !S.customAlgoLoaded) { showToast('请先在设置中载入 C++ 算法插件', true); return; }
   S.opponent = seatsOpponent(S.seats);
   S.difficulty = S.seats[1].difficulty || S.difficulty;
   if (LAN.hostRunning) lanLeave();
@@ -8164,7 +8164,7 @@ function deleteAiProfile() {
 
 async function pickCustomAlgo() {
   if (!window.Android || typeof window.Android.installCustomAlgo !== 'function') {
-    showToast('自定义 C++ 算法仅在 APK 内可用', true); return;
+    showToast('自定义 C++ 算法不可用：当前环境缺少插件接口', true); return;
   }
   const file = await pickOpenFile('*/*');
   if (!file.ok) { if (file.error !== 'canceled') showToast('读取失败：' + (file.error || ''), true); return; }

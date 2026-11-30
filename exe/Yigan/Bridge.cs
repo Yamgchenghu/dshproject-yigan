@@ -357,6 +357,80 @@ public sealed class Bridge
         }));
     }
 
+    // ---------- C++ 自定义算法（与 Android CustomAlgo 接口对齐） ----------
+    // Android 用 .so + JNI；Windows 用 .dll + 导出函数 nativeChoose。
+    // 接口名保持一致，game.js 无需改动。
+
+    /// <summary>载入插件：name 为显示名，b64 为 DLL 的 Base64 内容。</summary>
+    public string InstallCustomAlgo(string name, string b64)
+    {
+        try
+        {
+            if (string.IsNullOrEmpty(b64))
+                return "{\"ok\":false,\"error\":\"没有收到文件内容\"}";
+
+            byte[] data;
+            try { data = Convert.FromBase64String(b64); }
+            catch { return "{\"ok\":false,\"error\":\"文件内容解码失败\"}"; }
+
+            if (data.Length < 1024)
+                return "{\"ok\":false,\"error\":\"文件太小，不是有效的 DLL\"}";
+
+            Directory.CreateDirectory(CustomAlgo.PluginDir);
+            var target = CustomAlgo.PluginPath;
+            File.WriteAllBytes(target, data);
+
+            return CustomAlgo.Load(target, name ?? "");
+        }
+        catch (Exception e)
+        {
+            return "{\"ok\":false,\"error\":" + Json.Str(e.Message) + "}";
+        }
+    }
+
+    /// <summary>查询插件状态；若磁盘上已有插件则自动载入（与 Android 行为一致）。</summary>
+    public string CustomAlgoStatus()
+    {
+        try
+        {
+            if (!CustomAlgo.IsLoaded && File.Exists(CustomAlgo.PluginPath))
+                CustomAlgo.Load(CustomAlgo.PluginPath, "C++ 算法");
+        }
+        catch { }
+        return CustomAlgo.Status();
+    }
+
+    /// <summary>调用插件决策，返回插件给出的 JSON。</summary>
+    public string CustomAlgoChoose(string stateJson) => CustomAlgo.Choose(stateJson);
+
+    /// <summary>选择插件文件（.dll）并载入，结果经 __nativeFileResult 回传。</summary>
+    public void PickCustomAlgo()
+    {
+        _win.Dispatcher.BeginInvoke(new Action(() =>
+        {
+            try
+            {
+                var dlg = new Microsoft.Win32.OpenFileDialog
+                {
+                    Title = "选择 C++ 算法插件（.dll）",
+                    Filter = "算法插件 (*.dll)|*.dll|所有文件 (*.*)|*.*",
+                    CheckFileExists = true,
+                };
+                if (dlg.ShowDialog(_win) != true) return;
+
+                var bytes = File.ReadAllBytes(dlg.FileName);
+                var b64 = Convert.ToBase64String(bytes);
+                var name = Path.GetFileName(dlg.FileName);
+                // 复用 JS 侧的安装入口，保证行为与 Android 一致
+                _win.PostScript("try{window.__nativeCustomAlgoPicked&&window.__nativeCustomAlgoPicked("
+                    + Json.Str(name) + "," + Json.Str(b64) + ");}catch(e){}");
+            }
+            catch (Exception e)
+            {
+                Log("选择算法插件失败：" + e.Message);
+            }
+        }));
+    }
     public void PickOpenFile(string id, string mime)
     {
         _win.Dispatcher.BeginInvoke(new Action(() =>

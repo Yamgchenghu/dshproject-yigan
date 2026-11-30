@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Reflection;
@@ -131,58 +132,202 @@ public static class Setup
     /// <summary>执行卸载（卸载程序就是安装目录里的同一个 exe，用 --uninstall 触发）。</summary>
     public static void RunUninstall(bool ask)
     {
-        if (ask)
+        // ---------- 收集可删除的项 ----------
+        var items = new List<UninstallDialog.Item>();
+        var dataDir = Path.Combine(InstallDir, "data");
+        var localData = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), AppId);
+
+        // 1) 程序本体（必需）
+        var exeSize = 0L;
+        try { if (File.Exists(InstalledExe)) exeSize = new FileInfo(InstalledExe).Length; } catch { }
+        items.Add(new UninstallDialog.Item
         {
-            var r = MessageBox.Show(
-                "确定要卸载「" + AppName + "」吗？\n\n" +
-                "程序文件和快捷方式会被删除，游戏存档与设置会保留。",
-                AppName, MessageBoxButton.OKCancel, MessageBoxImage.Question);
-            if (r != MessageBoxResult.OK) return;
-        }
+            Title = "程序文件",
+            Detail = InstallDir,
+            Size = exeSize,
+            DefaultCheck = true,
+            Required = true,
+            Remove = () => { DeleteProgramFiles(); return true; },
+        });
 
-        KillRunning(InstalledExe);
-
-        TryDelete(DesktopShortcut());
-        var sm = StartMenuFolder();
-        TryDelete(Path.Combine(sm, AppName + ".lnk"));
-        try
+        // 2) 桌面 / 开始菜单快捷方式
+        var lnkSize = 0L;
+        try { if (File.Exists(DesktopShortcut())) lnkSize += new FileInfo(DesktopShortcut()).Length; } catch { }
+        var smLnk = Path.Combine(StartMenuFolder(), AppName + ".lnk");
+        try { if (File.Exists(smLnk)) lnkSize += new FileInfo(smLnk).Length; } catch { }
+        items.Add(new UninstallDialog.Item
         {
-            if (Directory.Exists(sm) && Directory.GetFileSystemEntries(sm).Length == 0)
-                Directory.Delete(sm);
-        }
-        catch { }
+            Title = "快捷方式",
+            Detail = "桌面和开始菜单",
+            Size = lnkSize,
+            DefaultCheck = true,
+            Remove = () => { DeleteShortcuts(); return true; },
+        });
 
-        DeleteUninstallEntry();
-
-        // 删程序文件，保留 data（存档/设置）。
-        // 本进程可能正从 InstallDir 运行，自己的 exe 删不掉，交给 cmd 延迟删除。
-        bool selfInside = RunningFromInstallDir;
-        var self = SelfPath;
-        try
+        // 3) 卸载注册表项
+        items.Add(new UninstallDialog.Item
         {
-            if (Directory.Exists(InstallDir))
+            Title = "「应用和功能」里的卸载条目",
+            Detail = @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Uninstall\" + AppId,
+            Size = 0,
+            DefaultCheck = true,
+            Remove = () => { DeleteUninstallEntry(); return true; },
+        });
+
+        // 4) 游戏存档与设置（默认保留）
+        var saveSize = UninstallDialog.DirSize(dataDir);
+        items.Add(new UninstallDialog.Item
+        {
+            Title = "游戏存档与设置",
+            Detail = dataDir,
+            Size = saveSize,
+            DefaultCheck = false,
+            Remove = () =>
             {
-                foreach (var f in Directory.GetFiles(InstallDir))
-                {
-                    if (selfInside && string.Equals(Path.GetFullPath(f), Path.GetFullPath(self),
-                                                    StringComparison.OrdinalIgnoreCase))
-                        continue;
-                    TryDelete(f);
-                }
-                foreach (var d in Directory.GetDirectories(InstallDir))
-                {
-                    if (string.Equals(Path.GetFileName(d), "data", StringComparison.OrdinalIgnoreCase))
-                        continue;
-                    try { Directory.Delete(d, true); } catch { }
-                }
+                try { if (Directory.Exists(dataDir)) Directory.Delete(dataDir, true); } catch { }
+                return true;
+            },
+        });
+
+        // 5) 浏览器缓存（浏览器模式产生的 Chrome 配置目录）
+        var cacheSize = 0L;
+        var cacheDirs = new List<string>();
+        try
+        {
+            foreach (var d in Directory.GetDirectories(dataDir, "BrowserProfile*"))
+            {
+                cacheDirs.Add(d);
+                cacheSize += UninstallDialog.DirSize(d);
             }
         }
         catch { }
+        if (cacheDirs.Count > 0 || Directory.Exists(Path.Combine(dataDir, "WebView2")))
+        {
+            var wv2 = Path.Combine(dataDir, "WebView2");
+            if (Directory.Exists(wv2)) cacheSize += UninstallDialog.DirSize(wv2);
+            items.Add(new UninstallDialog.Item
+            {
+                Title = "浏览器缓存",
+                Detail = "浏览器模式产生的临时配置（" + (cacheDirs.Count + (Directory.Exists(wv2) ? 1 : 0)) + " 个目录）",
+                Size = cacheSize,
+                DefaultCheck = false,
+                Remove = () =>
+                {
+                    foreach (var d in cacheDirs) { try { Directory.Delete(d, true); } catch { } }
+                    try { if (Directory.Exists(wv2)) Directory.Delete(wv2, true); } catch { }
+                    return true;
+                },
+            });
+        }
 
-        if (selfInside)
+        // 6) 临时解包目录（web 资源）
+        var tmpDirs = new List<string>();
+        var tmpSize = 0L;
+        try
+        {
+            foreach (var d in Directory.GetDirectories(Path.GetTempPath(), "yigan-exe-web-*"))
+            {
+                tmpDirs.Add(d);
+                tmpSize += UninstallDialog.DirSize(d);
+            }
+        }
+        catch { }
+        if (tmpDirs.Count > 0)
+        {
+            items.Add(new UninstallDialog.Item
+            {
+                Title = "临时文件",
+                Detail = Path.GetTempPath() + "yigan-exe-web-*（" + tmpDirs.Count + " 个）",
+                Size = tmpSize,
+                DefaultCheck = true,
+                Remove = () =>
+                {
+                    foreach (var d in tmpDirs) { try { Directory.Delete(d, true); } catch { } }
+                    return true;
+                },
+            });
+        }
+
+        // 7) %LOCALAPPDATA% 下的兜底数据目录（便携运行时可能用到）
+        if (!string.Equals(Path.GetFullPath(localData), Path.GetFullPath(InstallDir),
+                           StringComparison.OrdinalIgnoreCase) && Directory.Exists(localData))
+        {
+            var ldSize = UninstallDialog.DirSize(localData);
+            if (ldSize > 0)
+            {
+                items.Add(new UninstallDialog.Item
+                {
+                    Title = "用户数据目录",
+                    Detail = localData,
+                    Size = ldSize,
+                    DefaultCheck = false,
+                    Remove = () =>
+                    {
+                        try { Directory.Delete(localData, true); } catch { }
+                        return true;
+                    },
+                });
+            }
+        }
+
+        // ---------- 询问 ----------
+        if (ask)
+        {
+            var r = UninstallDialog.Show(items);
+            if (r == null || !r.Confirmed) return;
+            items = r.Items;
+        }
+        else
+        {
+            // 静默卸载：只删程序本体、快捷方式、卸载项，保留数据
+            items = items.FindAll(x => x.DefaultCheck);
+        }
+
+        // ---------- 执行 ----------
+        KillRunning(InstalledExe);
+
+        foreach (var it in items)
+        {
+            try { it.Remove?.Invoke(); } catch { }
+        }
+
+        // 安装目录空了就删掉；自己还在目录里时删不掉，交给延迟删除
+        try
+        {
+            if (Directory.Exists(InstallDir) && Directory.GetFileSystemEntries(InstallDir).Length == 0)
+                Directory.Delete(InstallDir);
+        }
+        catch { }
+        // 目录还在（自己进程占着 exe 删不掉）时，用延迟删除清空目录；
+        // 但只在目录里没有 data 时才连目录一起删 —— data 是用户存档，
+        // 没勾选「游戏存档」就不能动它。
+        if (Directory.Exists(InstallDir))
         {
             try
             {
+                var dir = InstallDir;
+                var hasData = Directory.Exists(Path.Combine(dir, "data"));
+                var self = SelfPath;
+                var cmd = hasData
+                    ? "/c ping 127.0.0.1 -n 2 >nul & del /f /q \"" + self + "\""
+                    : "/c ping 127.0.0.1 -n 2 >nul & rmdir /s /q \"" + dir + "\"";
+                Process.Start(new ProcessStartInfo("cmd.exe", cmd)
+                {
+                    CreateNoWindow = true,
+                    UseShellExecute = false,
+                    WindowStyle = ProcessWindowStyle.Hidden,
+                });
+            }
+            catch { }
+        }
+
+        // 自己的 exe 可能删不掉（正在运行），交给 cmd 延迟删除
+        if (RunningFromInstallDir)
+        {
+            try
+            {
+                var self = SelfPath;
                 var cmd = "/c ping 127.0.0.1 -n 2 >nul & del /f /q \"" + self + "\"";
                 Process.Start(new ProcessStartInfo("cmd.exe", cmd)
                 {
@@ -195,6 +340,43 @@ public static class Setup
         }
     }
 
+    /// <summary>删除程序文件（保留 data，由调用方决定是否单独删）。</summary>
+    private static void DeleteProgramFiles()
+    {
+        var selfInside = RunningFromInstallDir;
+        var self = SelfPath;
+        try
+        {
+            if (!Directory.Exists(InstallDir)) return;
+            foreach (var f in Directory.GetFiles(InstallDir))
+            {
+                if (selfInside && string.Equals(Path.GetFullPath(f), Path.GetFullPath(self),
+                                                StringComparison.OrdinalIgnoreCase))
+                    continue;
+                TryDelete(f);
+            }
+            foreach (var d in Directory.GetDirectories(InstallDir))
+            {
+                if (string.Equals(Path.GetFileName(d), "data", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                try { Directory.Delete(d, true); } catch { }
+            }
+        }
+        catch { }
+    }
+
+    private static void DeleteShortcuts()
+    {
+        TryDelete(DesktopShortcut());
+        var sm = StartMenuFolder();
+        TryDelete(Path.Combine(sm, AppName + ".lnk"));
+        try
+        {
+            if (Directory.Exists(sm) && Directory.GetFileSystemEntries(sm).Length == 0)
+                Directory.Delete(sm);
+        }
+        catch { }
+    }
     // ---------- 快捷方式 ----------
 
     private static string DesktopShortcut() => Path.Combine(

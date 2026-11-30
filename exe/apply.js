@@ -89,6 +89,26 @@ if (!game.includes('function webGuestConnect(')) {
   game = game.replace(anchor, peerSrc + '\r\n\r\n' + anchor);
 }
 
+/* ---------- 2d. C++ 自定义算法：EXE 用 .dll，Android 用 .so ----------
+   上游只实现了 Android（System.load + JNI），EXE 侧用 LoadLibrary + 导出函数
+   nativeChoose，接口名保持一致，这里只改文案与文件类型提示。 */
+game = game.replace(
+  "showToast('自定义 C++ 算法仅在 APK 内可用', true); return;",
+  "showToast('自定义 C++ 算法不可用：当前环境缺少插件接口', true); return;"
+);
+// 提示文案按平台区分：APK 是 .so，EXE 是 .dll
+game = game.replace(
+  "showToast('请先在设置中载入 C++ .so', true);",
+  "showToast('请先在设置中载入 C++ 算法插件', true);"
+);
+// EXE 下把选文件的类型提示改成 dll
+if (game.indexOf("CAPS.exe") >= 0) {
+  game = game.replace(
+    "const file = await pickOpenFile('*/*');",
+    "const file = await pickOpenFile(CAPS.exe ? '.dll' : '*/*');"
+  );
+}
+
 /* ---------- 3. 联机面板刷新 ---------- */
 game = replaceFunction(game, 'function updateLanUI() {', snippet('updateLanUI.js'));
 

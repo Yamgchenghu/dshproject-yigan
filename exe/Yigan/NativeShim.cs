@@ -93,6 +93,12 @@ public static class NativeShim
     },
     loadPrefs: function () { return call('bridge', 'LoadPrefs', [], ''); },
     savePrefs: function (json) { return call('bridge', 'SavePrefs', [String(json || '')], null); },
+    // ---------- C++ 自定义算法（对应 Android 的 CustomAlgo / JNI） ----------
+    // 与 APK 接口同名同签名：installCustomAlgo(name, b64) / customAlgoStatus() / customAlgoChoose(stateJson)
+    installCustomAlgo: function (name, b64) { return call('bridge', 'InstallCustomAlgo', [String(name || ''), String(b64 || '')], '{\""ok\"":false,\""error\"":\""\u539f\u751f\u63a5\u53e3\u4e0d\u53ef\u7528\""}'); },
+    customAlgoStatus: function () { return call('bridge', 'CustomAlgoStatus', [], '{\""loaded\"":false,\""name\"":\""\"",\""error\"":\""\u539f\u751f\u63a5\u53e3\u4e0d\u53ef\u7528\""}'); },
+    customAlgoChoose: function (stateJson) { return call('bridge', 'CustomAlgoChoose', [String(stateJson || '')], '{\""status\"":-1,\""text\"":\""\"",\""error\"":\""\u539f\u751f\u63a5\u53e3\u4e0d\u53ef\u7528\""}'); },
+    pickCustomAlgo: function () { return call('bridge', 'PickCustomAlgo', [], null); },
     replayArchiveDir: function () { return call('bridge', 'ReplayArchiveDir', [], ''); },
     saveReplayArchive: function (name, content) { return call('bridge', 'SaveReplayArchive', [String(name || ''), String(content || '')], 'ERR:no native'); },
     listReplayArchives: function () { return call('bridge', 'ListReplayArchives', [], '[]'); },

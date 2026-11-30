@@ -17,6 +17,8 @@ namespace Yigan;
 /// </summary>
 public static class BrowserBridge
 {
+    /// <summary>浏览器模式无法加载本机 DLL，统一用这条说明。</summary>
+    private const string BrowserNoAlgo = "浏览器模式不支持 C++ 算法";
     /// <summary>生成桥接脚本。bridgePort 是本地服务端口。</summary>
     public static string Script(int bridgePort, string version)
     {
@@ -87,6 +89,12 @@ Android.discoverHost = function() { return syncCall('POST', '/api/discover', '{}
 /* ---------- 设置存取 ---------- */
 Android.loadPrefs = function() { return syncCall('GET', '/api/prefs'); };
 Android.savePrefs = function(raw) { call('POST', '/api/prefs', JSON.stringify({ raw: raw || '' })); };
+// C++ 自定义算法在浏览器模式下不可用：浏览器沙箱里没法 LoadLibrary 加载本机 DLL。
+// 保留同名函数，返回明确的「不可用」状态，避免页面调用时抛 TypeError。
+Android.installCustomAlgo = function(name, b64) { return '{""ok"":false,""error"":""' + BrowserNoAlgo + '""}'; };
+Android.customAlgoStatus = function() { return '{""loaded"":false,""name"":"""",""error"":""' + BrowserNoAlgo + '""}'; };
+Android.customAlgoChoose = function(stateJson) { return '{""status"":-1,""text"":"""",""error"":""' + BrowserNoAlgo + '""}'; };
+Android.pickCustomAlgo = function() { };
 
 /* ---------- 版本 / 平台 ---------- */
 Android.getVersion = function() { return VER; };
