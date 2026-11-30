@@ -167,6 +167,7 @@ function seatName(seat, index) {
   if (seat.type === 'local') return '本地 AI';
   if (seat.type === 'custom') return 'C++ 算法';
   if (seat.type === 'cpp') return 'AI-C++ 1.0';
+  if (String(seat.type).startsWith('bot-')) return (WASM_BOTS[String(seat.type).slice(4)] || { name: 'C++ 算法' }).name;
   const p = getAiProfile(seat.aiId);
   return p ? p.name : 'AI';
 }
@@ -245,7 +246,7 @@ function isAI(player = G.current) {
   if (G.shellAI && G.shellAI[player] === true) return true;
   if (G.shellAI && G.shellAI[player] === false) return false;
   const seat = G.seats && G.seats[player];
-  if (seat) return seat.type === 'local' || seat.type === 'ai' || seat.type === 'custom' || seat.type === 'cpp';
+  if (seat) return seat.type === 'local' || seat.type === 'ai' || seat.type === 'custom' || seat.type === 'cpp' || String(seat.type).startsWith('bot-');
   if (G.opponent === 'human' || G.opponent === 'lan') return false;
   return player === 1;
 }
@@ -258,6 +259,13 @@ function seatDifficulty(player = G.current) {
   const seat = G && G.seats ? G.seats[player] : null;
   return (seat && seat.difficulty) || (G && G.aiLevel && G.aiLevel[player]) || (G && G.difficulty) || 'normal';
 }
+
+const WASM_BOTS = {
+  deepseek: { name: 'DeepSeek-C++ 1.0', factory: 'createDeepseekBot' },
+  minimax: { name: 'MiniMax-C++ 1.0', factory: 'createMinimaxBot' },
+  qwen: { name: 'Qwen-C++ 1.0', factory: 'createQwenBot' },
+};
+const BOT_MODULES = {};
 
 const THINK_LEVELS = { none: 0, low: 1, high: 3, max: 5 };
 const THINK_LABELS = { none: '不思考', low: '低', high: '高', max: '最高' };
@@ -602,6 +610,7 @@ function legacySeats(opponent) {
   if (opponent === 'api') return [{ type: 'human', difficulty: diff, thinkLevel: 'none' }, { type: 'ai', aiId, difficulty: diff, thinkLevel: 'low' }];
   if (opponent === 'custom') return [{ type: 'human', difficulty: diff, thinkLevel: 'none' }, { type: 'custom', difficulty: diff, thinkLevel: 'none' }];
   if (opponent === 'cpp') return [{ type: 'human', difficulty: diff, thinkLevel: 'none' }, { type: 'cpp', difficulty: diff, thinkLevel: 'none' }];
+  if (opponent === 'bots') return [{ type: 'human', difficulty: diff, thinkLevel: 'none' }, { type: 'bot-deepseek', difficulty: diff, thinkLevel: 'none' }];
   if (opponent === 'lan') return [{ type: 'human', difficulty: diff, thinkLevel: 'none' }, { type: 'lan', difficulty: diff, thinkLevel: 'none' }];
   return [{ type: 'human', difficulty: diff, thinkLevel: 'none' }, { type: 'local', difficulty: diff, thinkLevel: 'none' }];
 }
@@ -609,6 +618,7 @@ function legacySeats(opponent) {
 function seatsOpponent(seats) {
   if (seats.some((x) => x.type === 'lan')) return 'lan';
   if (seats.every((x) => x.type === 'human')) return 'human';
+  if (seats.some((x) => String(x.type).startsWith('bot-'))) return 'bots';
   if (seats.some((x) => x.type === 'cpp')) return 'cpp';
   if (seats.some((x) => x.type === 'custom')) return 'custom';
   if (seats.some((x) => x.type === 'ai')) return 'api';
@@ -647,8 +657,8 @@ function newGame(opts = {}) {
     seats,
     seatNames,
     players: [
-      { name: p0Name, isAI: seats[0].type === 'local' || seats[0].type === 'ai' || seats[0].type === 'custom' || seats[0].type === 'cpp', group: null, score: 0 },
-      { name: p1Name, isAI: seats[1].type === 'local' || seats[1].type === 'ai' || seats[1].type === 'custom' || seats[1].type === 'cpp', group: null, score: 0 },
+      { name: p0Name, isAI: seats[0].type === 'local' || seats[0].type === 'ai' || seats[0].type === 'custom' || seats[0].type === 'cpp' || String(seats[0].type).startsWith('bot-'), group: null, score: 0 },
+      { name: p1Name, isAI: seats[1].type === 'local' || seats[1].type === 'ai' || seats[1].type === 'custom' || seats[1].type === 'cpp' || String(seats[1].type).startsWith('bot-'), group: null, score: 0 },
     ],
     current: 0,
     lastShownTurn: null,
@@ -2510,6 +2520,65 @@ async function askModelWithSandbox(cands, profile = null, thinkLevel = null, api
   return { chosen: best, simulations: feedback, reason, sandboxUsed: used, limitHit: warned };
 }
 
+function botKindFromType(type) {
+  const t = String(type || '');
+  return t.startsWith('bot-') ? t.slice(4) : '';
+}
+
+async function loadWasmBot(kind) {
+  if (BOT_MODULES[kind]) return BOT_MODULES[kind];
+  const cfg = WASM_BOTS[kind];
+  if (!cfg) throw new Error('未知 C++ 算法：' + kind);
+  const factory = window[cfg.factory];
+  if (typeof factory !== 'function') throw new Error((cfg.name || kind) + ' 未加载');
+  BOT_MODULES[kind] = await factory();
+  return BOT_MODULES[kind];
+}
+
+async function callWasmBot(kind, state) {
+  const m = await loadWasmBot(kind);
+  return m.ccall('yigan_decide', 'string', ['string'], [JSON.stringify(state)]);
+}
+
+async function askWasmBotWithSandbox(cands, kind) {
+  const cfg = WASM_BOTS[kind] || { name: 'C++ 算法' };
+  const limit = aiThinkRounds();
+  const shotLimit = Math.max(0, Math.min(aiSandboxPerShot(), limit));
+  const feedback = [];
+  let used = aiSandboxUsedFor(G.current);
+  let shotUsed = 0;
+  let best = null, reason = '';
+  const maxCalls = limit + 4;
+  for (let call = 0; call < maxCalls; call++) {
+    const sandbox = { used, limit, shotUsed, shotLimit, remaining: Math.max(0, limit - used) };
+    const state = stateForModel(cands, feedback, sandbox, []);
+    state.algorithm = { format: 'yigan-wasm-cpp-v1', name: cfg.name, difficulty: seatDifficulty(G.current) };
+    let raw;
+    try { raw = await callWasmBot(kind, state); }
+    catch (e) { throw new Error(cfg.name + ' 调用失败：' + e.message); }
+    let res;
+    try { res = JSON.parse(raw); } catch (e) { throw new Error(cfg.name + ' 返回的不是 JSON'); }
+    if (!res || res.error) throw new Error(cfg.name + ' 错误：' + ((res && res.error) || '未知'));
+    reason = res.reason || reason;
+    replayRecordAi({ type: 'decision', call: call + 1, sandbox: { used, limit, remaining: Math.max(0, limit - used) }, angle: res.angle, power: res.power, id: res.id, try: res.try, reason: res.reason || '' });
+    const proposal = resolveModelProposal(res, cands);
+    if (!proposal) { feedback.push({ call: call + 1, error: '返回的角度/候选不合法', sandbox }); continue; }
+    best = proposal;
+    const trySandbox = res.try ?? res.sandbox ?? res.simulate;
+    if (!trySandbox) return { chosen: proposal, simulations: feedback, reason, sandboxUsed: used };
+    if (used < limit && shotUsed < shotLimit) {
+      const sim = simulateSandboxProposal(proposal);
+      used++; shotUsed++; setAiSandboxUsedFor(used, G.current);
+      replayRecordSandbox({ call: call + 1, used, limit, shotUsed, shotLimit, shot: { angleDeg: Math.round(proposal.angle * 1800 / Math.PI) / 10, power: Math.round(proposal.power * 100) }, result: sim });
+      feedback.push({ call: call + 1, shot: { angleDeg: Math.round(proposal.angle * 1800 / Math.PI) / 10, power: Math.round(proposal.power * 100), candidate: proposal.note || '' }, simulation: sim, sandbox: { used, limit, shotUsed, shotLimit, remaining: Math.max(0, limit - used) } });
+      continue;
+    }
+    feedback.push({ call: call + 1, limitReached: true, message: `沙箱已到上限：本回合 ${used}/${limit}，本杆 ${shotUsed}/${shotLimit}，请直接给最终击球`, sandbox: { used, limit, shotUsed, shotLimit, remaining: 0 } });
+  }
+  if (!best) throw new Error(cfg.name + ' 没有给出合法击球');
+  return { chosen: best, simulations: feedback, reason, sandboxUsed: used, limitHit: true };
+}
+
 async function askCustomAlgoWithSandbox(cands) {
   if (!window.Android || typeof window.Android.customAlgoChoose !== 'function') throw new Error('自定义算法接口不可用');
   const limit = aiThinkRounds();
@@ -2572,7 +2641,8 @@ async function aiTakeShot(token) {
     const seatType = currentSeat() ? currentSeat().type : '';
     const customSeat = seatType === 'custom';
     const builtinCpp = seatType === 'cpp';
-    if (wasInHand) { if (!customSeat && !builtinCpp) chooseAiCuePosition(); G.freeBallPlaced = true; }
+    const botKind = botKindFromType(seatType);
+    if (wasInHand) { if (!customSeat && !builtinCpp && !botKind) chooseAiCuePosition(); G.freeBallPlaced = true; }
     let cands = wasInHand ? buildBallInHandCandidates() : buildCandidates();
     if (!cands.length) cands = safetyCandidates(cueBall());
     if (!cands.length) {
@@ -2590,7 +2660,21 @@ async function aiTakeShot(token) {
     const profile = seatProfile(G.current);
     const useLocalFreeBall = wasInHand && S.freeBallLocal !== false;
     const canTryApi = profile && !useLocalFreeBall && apiConnCount(G.current) < 3 && apiRespCount(G.current) < 15;
-    if (builtinCpp) {
+    if (botKind) {
+      try {
+        const out = await askWasmBotWithSandbox(cands, botKind);
+        chosen = out.chosen;
+        reason = out.reason || '';
+        addLog(`${(WASM_BOTS[botKind] || {}).name || 'C++ 算法'} 选择：角度 ${(chosen.angle * 180 / Math.PI).toFixed(1)}° · 力度 ${Math.round(chosen.power * 100)}%`, true);
+        replayRecordFinal(chosen, 'wasm:' + botKind, reason);
+      } catch (e) {
+        const errMsg = String(e && e.message || e).slice(0, 160);
+        addLog('C++ 模型失败：' + errMsg, true);
+        showToast('C++ 模型失败，本地接管：' + errMsg, true);
+        chosen = chooseLocalShot(cands);
+        replayRecordFinal(chosen, 'local-fallback', 'C++ 模型失败，本地接管');
+      }
+    } else if (builtinCpp) {
       chosen = chooseBuiltinCppShot(cands);
       reason = 'AI-C++ 1.0';
       if (!chosen) throw new Error('AI-C++ 没有候选');
@@ -3233,6 +3317,15 @@ function stateForModel(cands, feedback = [], sandbox = null, apiFailureLog = [])
     },
     snooker: G.snooker ? [G.snooker.ballOn, G.snooker.redsLeft, G.snooker.colorsPhase, G.snooker.breakScore] : undefined,
     legal: legalTargets().map((t) => t.num),
+    cands: cands.slice(0, 6).map((c) => [
+      c.id,
+      c.target ? (c.target.num || c.target.type) : 'break',
+      c.pocket ? c.pocket.name : '-',
+      Math.round(c.cutDeg || 0),
+      Math.round((c.power || 0.5) * 100),
+      c.cue ? Math.round(c.cue.x) : null,
+      c.cue ? Math.round(c.cue.y) : null,
+    ]),
     candidates: cands.slice(0, 6).map((c) => [
       c.id,
       c.target ? (c.target.num || c.target.type) : 'break',
@@ -6587,7 +6680,7 @@ function bindReplay() {
    开发者终端 $shell / #root
    仅游戏内控制台，不涉及 Android 系统权限。
    ============================================================ */
-const APP_VERSION = '1.5.3';
+const APP_VERSION = '1.5.4';
 const ROOT_TOTP_SECRET = 'W7C2KZRUDJR5WZ7ZAO6O57OUIAQWJYCS';
 const ROOT_TOTP_PERIOD = 100; // seconds
 const ROOT_UNLOCK_MS = 30 * 60 * 1000;
@@ -7638,7 +7731,7 @@ function showWelcome() {
 }
 
 function seatTypeOptions(index) {
-  const opts = [['human', '玩家'], ['local', '本地算法'], ['cpp', 'AI-C++ 1.0'], ['custom', '外部 C++ .so']];
+  const opts = [['human', '玩家'], ['local', '本地算法'], ['cpp', 'AI-C++ 1.0'], ['bot-deepseek', 'DeepSeek-C++ 1.0'], ['bot-minimax', 'MiniMax-C++ 1.0'], ['bot-qwen', 'Qwen-C++ 1.0'], ['custom', '外部 C++ .so']];
   (S.aiProfiles || []).forEach((p) => opts.push(['ai:' + p.id, p.name || p.id]));
   return opts;
 }
