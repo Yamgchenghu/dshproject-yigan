@@ -52,7 +52,15 @@ public static class CustomAlgo
         {
             try
             {
-                if (_loaded) return StatusJson(false, "已加载算法；切换插件需要重启程序");
+                // 已经是同一个文件：直接返回当前状态
+                if (_loaded && !string.IsNullOrEmpty(LoadedPath) &&
+                    string.Equals(Path.GetFullPath(path), Path.GetFullPath(LoadedPath),
+                                  StringComparison.OrdinalIgnoreCase))
+                    return StatusJson(true, "");
+
+                // 换算法：先卸载旧的。这样玩家可以在内置算法之间自由切换，
+                // 不用重启程序。
+                if (_loaded) Unload();
 
                 if (!File.Exists(path))
                     return StatusJson(false, "插件文件不存在：" + path);

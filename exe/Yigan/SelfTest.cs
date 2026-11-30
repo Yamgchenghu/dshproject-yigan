@@ -104,6 +104,13 @@ public static class SelfTest
             C("builtinAlgo.load", "(function(){ try { var r = window.Android.builtinAlgoLoad('deepseek'); return String(r).slice(0,200); } catch(e) { return 'EX:' + e.message; } })()",
                 v => v.StartsWith("EX:") ? "调用抛异常：" + v
                    : (v.Contains("\"loaded\":true") ? null : "加载失败：" + v)),
+
+            C("builtinAlgo.loadQwen", "(function(){ try { var r = window.Android.builtinAlgoLoad('qwen'); return String(r).slice(0,200); } catch(e) { return 'EX:' + e.message; } })()",
+                v => v.StartsWith("EX:") ? "调用抛异常：" + v
+                   : (v.Contains("\"loaded\":true") ? null : "加载失败：" + v)),
+            C("builtinAlgo.loadMinimax", "(function(){ try { var r = window.Android.builtinAlgoLoad('minimax'); return String(r).slice(0,200); } catch(e) { return 'EX:' + e.message; } })()",
+                v => v.StartsWith("EX:") ? "调用抛异常：" + v
+                   : (v.Contains("\"loaded\":true") ? null : "加载失败：" + v)),
             C("chooseCross", "(function(){ " + B + ".chooseProtocol('cross'); var r = document.getElementById('lanTitle').textContent + '|web=' + " + B + ".LAN.web + '|code=' + !document.getElementById('lanWebHostRow').hidden; " + B + ".LAN.web = false; return r; })()",
                 v => v.Contains("跨端联机") && v.Contains("web=true") && v.Contains("code=true") ? null : "跨端面板状态错误"),
             C("versionLabel", "document.getElementById('versionTap').textContent", Equals("v" + Program.ExeVersion)),
