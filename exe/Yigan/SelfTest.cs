@@ -87,7 +87,7 @@ public static class SelfTest
             // 真实双端 PeerJS 配对：主机开服拿到配对码，再用第二个 Peer 按码连入，
             // 并跑一次完整请求往返。这条直接对应「配对码搜不到 / 开不了服」两个实测问题。
             C("peerjs.pair", "(function(){ var b = " + B + "; if (typeof window.Peer !== 'function') return Promise.resolve('no-peer'); var cb = document.getElementById('lanWebMode'); if (!cb) return Promise.resolve('no-lanWebMode'); cb.checked = true; b.LAN.hostRunning = false; b.LAN.code = ''; b.lanStartHost(); return new Promise(function(resolve){ var t0 = Date.now(); (function waitHost(){ if (!b.LAN.hostRunning) { if (Date.now() - t0 > 15000) return resolve(JSON.stringify({step:'host', ok:false})); return setTimeout(waitHost, 150); } var code = b.LAN.code; var gp = new Peer({debug: 0}); var settled = false; function fin(o){ if (settled) return; settled = true; try { gp.destroy(); } catch(e){} try { if (b.WEB_LAN && b.WEB_LAN.peer) b.WEB_LAN.peer.destroy(); } catch(e){} b.LAN.hostRunning = false; b.LAN.web = false; b.LAN.code = ''; if (cb) cb.checked = false; resolve(JSON.stringify(o)); } gp.on('open', function(){ var conn = gp.connect('yigan-' + code, {reliable: true}); var t1 = Date.now(); conn.on('open', function(){ fin({step:'connected', ok:true, code: code, ms: Date.now() - t1}); }); conn.on('error', function(e){ fin({step:'conn', ok:false, err: String(e)}); }); setTimeout(function(){ fin({step:'conn', ok:false, err:'timeout'}); }, 12000); }); gp.on('error', function(e){ fin({step:'guest', ok:false, err: (e && (e.type || e.message)) || String(e)}); }); setTimeout(function(){ fin({step:'guest', ok:false, err:'open-timeout'}); }, 15000); })(); }); })()",
-                v => v.StartsWith("no-") ? "缺少入口：" + v : (v.Contains("\"ok\":true") ? null : "配对码双端连接失败：" + v)),
+                v => v.StartsWith("no-") ? "缺少入口：" + v : (v.Contains("\"ok\":true") ? null : "PAIR_RETRY:" + v)),
             // C++ 自定义算法：EXE 用 .dll + 导出函数 nativeChoose（Android 是 .so + JNI）。
             // 这条验证三件事：接口存在、插件能加载、调用返回合法 JSON。
             C("customAlgo.status", "window.Android.customAlgoStatus()",
@@ -148,6 +148,25 @@ public static class SelfTest
             string reason = null;
             if (value == null || value.StartsWith("EXCEPTION")) reason = "执行异常";
             else if (c.Check != null) reason = c.Check(value);
+            // 配对码测试依赖公网信令服务器，偶发连不上。
+            // 判为可重试时再跑一次，两次都失败才算真失败。
+            if (reason != null && reason.StartsWith("PAIR_RETRY:"))
+            {
+                try
+                {
+                    value = await EvaluateAsync(core, c.Script);
+                    reason = (value == null || value.StartsWith("EXCEPTION"))
+                        ? "执行异常"
+                        : (c.Check != null ? c.Check(value) : null);
+                    if (reason != null && reason.StartsWith("PAIR_RETRY:"))
+                        reason = "配对码双端连接失败（已重试）：" + value;
+                }
+                catch (Exception e)
+                {
+                    reason = "执行异常：" + e.Message;
+                }
+            }
+
             if (reason == null) pass++;
             else fail++;
             sb.Append(reason == null ? "[ OK ] " : "[FAIL] ")
