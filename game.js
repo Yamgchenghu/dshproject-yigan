@@ -3664,7 +3664,7 @@ function diamond(x, y, rx, ry) {
 
 function drawPocket(p) {
   const corner = p.corner;
-  const rr = (corner ? 30 : 27) * pocketScale(p);
+  const rr = corner ? 30 : 27;
   ctx.save();
   const rim = ctx.createRadialGradient(p.x - 4, p.y - 4, 3, p.x, p.y, rr);
   rim.addColorStop(0, '#20120a');
@@ -6708,7 +6708,7 @@ function bindReplay() {
    开发者终端 $shell / #root
    仅游戏内控制台，不涉及 Android 系统权限。
    ============================================================ */
-const APP_VERSION = '1.5.8';
+const APP_VERSION = '1.5.9';
 const ROOT_TOTP_SECRET = 'W7C2KZRUDJR5WZ7ZAO6O57OUIAQWJYCS';
 const ROOT_TOTP_PERIOD = 100; // seconds
 const ROOT_UNLOCK_MS = 30 * 60 * 1000;
