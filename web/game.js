@@ -2517,6 +2517,15 @@ async function askModelWithSandbox(cands, profile = null, thinkLevel = null, api
   return { chosen: best, simulations: feedback, reason, sandboxUsed: used, limitHit: warned };
 }
 
+function parseBotResult(raw) {
+  let text = String(raw == null ? '' : raw).trim();
+  text = text.replace(/^```(?:json)?/i, '').replace(/```$/i, '').trim();
+  try { return JSON.parse(text); } catch (e) {}
+  const m = text.match(/\{[\s\S]*\}/);
+  if (!m) throw new Error('不是 JSON');
+  return JSON.parse(m[0]);
+}
+
 function botKindFromType(type) {
   const t = String(type || '');
   return t.startsWith('bot-') ? t.slice(4) : '';
@@ -2545,6 +2554,7 @@ async function askWasmBotWithSandbox(cands, kind) {
   let used = aiSandboxUsedFor(G.current);
   let shotUsed = 0;
   let best = null, reason = '';
+  const started = performance.now();
   const maxCalls = limit + 4;
   for (let call = 0; call < maxCalls; call++) {
     const sandbox = { used, limit, shotUsed, shotLimit, remaining: Math.max(0, limit - used) };
@@ -2553,9 +2563,13 @@ async function askWasmBotWithSandbox(cands, kind) {
     let raw;
     try { raw = await callWasmBot(kind, state); }
     catch (e) { throw new Error(cfg.name + ' 调用失败：' + e.message); }
+    if (performance.now() - started > 886) throw new Error(cfg.name + ' 思考超过 886ms');
+    const m = BOT_MODULES[kind];
+    if (m && m.HEAP8 && m.HEAP8.byteLength > 128 * 1024 * 1024) throw new Error(cfg.name + ' 内存超过 128MiB');
     let res;
-    try { res = JSON.parse(raw); } catch (e) { throw new Error(cfg.name + ' 返回的不是 JSON'); }
+    try { res = parseBotResult(raw); } catch (e) { throw new Error(cfg.name + ' 返回格式不支持'); }
     if (!res || res.error) throw new Error(cfg.name + ' 错误：' + ((res && res.error) || '未知'));
+    res = normalizeDecision(res);
     reason = res.reason || reason;
     replayRecordAi({ type: 'decision', call: call + 1, sandbox: { used, limit, remaining: Math.max(0, limit - used) }, angle: res.angle, power: res.power, id: res.id, try: res.try, reason: res.reason || '' });
     const proposal = resolveModelProposal(res, cands);
@@ -2584,6 +2598,7 @@ async function askCustomAlgoWithSandbox(cands) {
   let used = aiSandboxUsedFor(G.current);
   let shotUsed = 0;
   let best = null, reason = '';
+  const started = performance.now();
   const maxCalls = limit + 4;
   for (let call = 0; call < maxCalls; call++) {
     const sandbox = { used, limit, shotUsed, shotLimit, remaining: Math.max(0, limit - used) };
@@ -2592,8 +2607,10 @@ async function askCustomAlgoWithSandbox(cands) {
     let raw;
     try { raw = window.Android.customAlgoChoose(JSON.stringify(state)); }
     catch (e) { throw new Error('自定义算法调用失败：' + e.message); }
+    if (performance.now() - started > 886) throw new Error('自定义算法思考超过 886ms');
     let res;
-    try { res = JSON.parse(raw); } catch (e) { throw new Error('自定义算法返回的不是 JSON'); }
+    try { res = parseBotResult(raw); } catch (e) { throw new Error('自定义算法返回格式不支持'); }
+    res = normalizeDecision(res);
     if (!res || res.error) throw new Error('自定义算法错误：' + ((res && res.error) || '未知'));
     reason = res.reason || reason;
     replayRecordAi({ type: 'decision', call: call + 1, sandbox: { used, limit, remaining: Math.max(0, limit - used) }, angle: res.angle, power: res.power, id: res.id, try: res.try, reason: res.reason || '' });
@@ -3200,7 +3217,29 @@ function reasoningEffortFor(cfg, level) {
   return level === 'max' ? 'high' : level;
 }
 
-function resolveModelProposal(res, cands) {
+function decisionNumber(v) {
+  if (typeof v === 'number') return Number.isFinite(v) ? v : null;
+  if (typeof v !== 'string') return null;
+  const m = v.trim().match(/^[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?/);
+  if (!m) return null;
+  const n = Number(m[0]);
+  return Number.isFinite(n) ? n : null;
+}
+
+function normalizeDecision(res) {
+  if (!res || typeof res !== 'object') return res;
+  const out = { ...res };
+  const a = decisionNumber(out.angle ?? out.angleDeg ?? out.a);
+  if (a !== null) out.angle = a;
+  const p = decisionNumber(out.power ?? out.p ?? out.powerPct);
+  if (p !== null) out.power = p;
+  if (out.id !== undefined && out.id !== null && typeof out.id !== 'string') out.id = String(out.id);
+  if (typeof out.try === 'string') out.try = out.try === 'true' || out.try === '1';
+  return out;
+}
+
+function resolveModelProposal(input, cands) {
+  const res = normalizeDecision(input);
   if (!G || !res) return null;
   if (res.angle !== null && Number.isFinite(res.angle)) {
     const c = modelAngleCandidate(res);
@@ -6657,7 +6696,7 @@ function bindReplay() {
    开发者终端 $shell / #root
    仅游戏内控制台，不涉及 Android 系统权限。
    ============================================================ */
-const APP_VERSION = '1.5.5';
+const APP_VERSION = '1.5.6';
 const ROOT_TOTP_SECRET = 'W7C2KZRUDJR5WZ7ZAO6O57OUIAQWJYCS';
 const ROOT_TOTP_PERIOD = 100; // seconds
 const ROOT_UNLOCK_MS = 30 * 60 * 1000;
@@ -7729,6 +7768,39 @@ function seatThinkOptions() {
   return ['none', 'low', 'high', 'max'].map((v) => `<option value="${v}">${THINK_LABELS[v]}</option>`).join('');
 }
 
+let SEAT_TYPE_PICK_INDEX = 0;
+
+function updateSeatTypeButton(index) {
+  const sel = $('#seat' + index + 'Type');
+  const btn = $('#seat' + index + 'TypeBtn');
+  if (!sel || !btn) return;
+  const opt = sel.selectedOptions && sel.selectedOptions[0];
+  btn.textContent = opt ? opt.textContent : '玩家';
+}
+
+function openSeatTypePicker(index) {
+  SEAT_TYPE_PICK_INDEX = index;
+  const title = $('#seatTypeTitle');
+  if (title) title.textContent = index === 0 ? '选择 P1' : '选择 P2';
+  const list = $('#seatTypeList');
+  if (!list) return;
+  const cur = $('#seat' + index + 'Type').value;
+  list.innerHTML = seatTypeOptions(index).map(([value, label]) => {
+    const sub = value === 'local' ? '内置本地算法' : String(value).startsWith('bot-') ? 'C++ · WASM' : value === 'custom' ? '已载入的外部 .so' : value.startsWith('ai:') ? '大模型 API' : '人类玩家';
+    return `<button type="button" class="seat-type-item${value === cur ? ' active' : ''}" data-seat-value="${esc(value)}"><span>${esc(label)}</span><small>${esc(sub)}</small></button>`;
+  }).join('');
+  list.querySelectorAll('[data-seat-value]').forEach((b) => {
+    b.addEventListener('click', () => {
+      $('#seat' + SEAT_TYPE_PICK_INDEX + 'Type').value = b.dataset.seatValue;
+      syncSeatControls();
+      updateSeatTypeButton(SEAT_TYPE_PICK_INDEX);
+      updateSeatNote();
+      closeModal('seatTypeModal');
+    });
+  });
+  openModal('seatTypeModal');
+}
+
 function renderSeatSelectors() {
   if (!S.seats) return;
   for (let i = 0; i < 2; i++) {
@@ -7739,6 +7811,7 @@ function renderSeatSelectors() {
     typeSel.innerHTML = seatTypeOptions(i).map(([v, label]) => `<option value="${esc(v)}">${esc(label)}</option>`).join('');
     typeSel.value = seatToValue(S.seats[i]);
     if (!typeSel.value) typeSel.value = 'human';
+    updateSeatTypeButton(i);
     diffSel.value = S.seats[i].difficulty || 'normal';
     thinkSel.innerHTML = seatThinkOptions();
     thinkSel.value = THINK_LEVELS[S.seats[i].thinkLevel] !== undefined ? S.seats[i].thinkLevel : (S.seats[i].type === 'ai' ? 'low' : 'none');
@@ -8296,6 +8369,8 @@ function bindEvents() {
   $('#aiProfileSelect').addEventListener('change', (e) => switchAiProfile(e.target.value));
   $('#aiProfileAdd').addEventListener('click', addAiProfile);
   $('#aiProfileDel').addEventListener('click', deleteAiProfile);
+  $('#seat0TypeBtn').addEventListener('click', () => openSeatTypePicker(0));
+  $('#seat1TypeBtn').addEventListener('click', () => openSeatTypePicker(1));
   $('#startGame').addEventListener('click', startGame);
   $('#welcomeLan').addEventListener('click', () => { saveSettings(); openProtocolModal(); });
   $('#welcomeReplay').addEventListener('click', openReplay);
