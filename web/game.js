@@ -25,6 +25,21 @@ function pocketScale(p) { return p && p.corner ? (Number(PHYS.pocketCorner) || 1
 function pocketMouth(p) { return POCKET_R * pocketScale(p); }
 function pocketCapture(p) { return pocketMouth(p) * PHYS.capture; }
 function pocketContain(p) { return pocketMouth(p) * PHYS.contain; }
+const POCKET_PASS_TIME = 0.8;
+function pocketPassesThrough(b, p) {
+  if (!b || !p) return false;
+  const r = pocketCapture(p);
+  const d = Math.hypot(b.x - p.x, b.y - p.y);
+  if (d >= r || d < r * 0.35) return false;
+  const sp = Math.hypot(b.vx || 0, b.vy || 0);
+  if (sp < 1) return false;
+  const dx = b.vx / sp, dy = b.vy / sp;
+  const rx = b.x - p.x, ry = b.y - p.y;
+  const proj = rx * dx + ry * dy;
+  const perp2 = Math.max(0, d * d - proj * proj);
+  const half = Math.sqrt(Math.max(0, r * r - perp2));
+  return (2 * half) / sp <= POCKET_PASS_TIME;
+}
 const CUE_POWER_STEPS = 32;
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -197,7 +212,7 @@ let AI_THINK_OVERRIDE = null;
 let AI_SHOT_LIMIT_OVERRIDE = null;
 let PHYS_ACC = 0;
 const PHYS_STEP = 1 / 240;
-const LAN_NET_VERSION = '1.5.10';
+const LAN_NET_VERSION = '1.5.11';
 let RECORDER = null;
 let REPLAYS = [];
 let REPLAY_ACTIVE = false;
@@ -1258,7 +1273,7 @@ function simulateStep(dt) {
   for (const b of activeBalls()) {
     if (!b.active) continue;
     const p = nearestPocket(b.x, b.y);
-    if (p && Math.hypot(b.x - p.x, b.y - p.y) < pocketCapture(p)) {
+    if (p && Math.hypot(b.x - p.x, b.y - p.y) < pocketCapture(p) && !pocketPassesThrough(b, p)) {
       pocketBall(b, p);
     }
   }
@@ -1343,7 +1358,7 @@ function containBalls() {
   for (const b of activeBalls()) {
     if (!b.active) continue;
     const p = nearestPocket(b.x, b.y);
-    if (p && Math.hypot(b.x - p.x, b.y - p.y) < pocketContain(p)) {
+    if (p && Math.hypot(b.x - p.x, b.y - p.y) < pocketContain(p) && !pocketPassesThrough(b, p)) {
       pocketBall(b, p);
       continue;
     }
@@ -3823,9 +3838,18 @@ function aimPreview(angle) {
     if (t !== null && t > 0.01 && t < bestT) { bestT = t; hit = b; }
   }
   let pocket = null, pocketT = Infinity;
+  const aimSpeed = 230 + G.power * 1270;
   for (const p of POCKETS) {
-    const t = rayCircle(cue.x, cue.y, dx, dy, p.x, p.y, pocketCapture(p));
-    if (t !== null && t > 0.01 && t < pocketT) { pocketT = t; pocket = p; }
+    const r = pocketCapture(p);
+    const t = rayCircle(cue.x, cue.y, dx, dy, p.x, p.y, r);
+    if (t === null || t <= 0.01) continue;
+    const rx = cue.x - p.x, ry = cue.y - p.y;
+    const proj = rx * dx + ry * dy;
+    const perp2 = Math.max(0, rx * rx + ry * ry - proj * proj);
+    const closest = Math.sqrt(perp2);
+    const half = Math.sqrt(Math.max(0, r * r - perp2));
+    if (closest > r * 0.35 && (2 * half) / aimSpeed <= POCKET_PASS_TIME) continue;
+    if (t < pocketT) { pocketT = t; pocket = p; }
   }
   const wall = wallDistance(cue.x, cue.y, dx, dy);
   if (pocket && pocketT < bestT && pocketT < wall.t) {
@@ -6708,7 +6732,7 @@ function bindReplay() {
    开发者终端 $shell / #root
    仅游戏内控制台，不涉及 Android 系统权限。
    ============================================================ */
-const APP_VERSION = '1.5.10';
+const APP_VERSION = '1.5.11';
 const ROOT_TOTP_SECRET = 'W7C2KZRUDJR5WZ7ZAO6O57OUIAQWJYCS';
 const ROOT_TOTP_PERIOD = 100; // seconds
 const ROOT_UNLOCK_MS = 30 * 60 * 1000;
