@@ -20,7 +20,11 @@ const POCKETS = [
   { id: 'br', name: '右下角袋', x: TABLE.x + TABLE.w, y: TABLE.y + TABLE.h, corner: true },
 ];
 const POCKET_R = 23.5;
-const PHYS = { friction: 470, cushion: 0.79, ballE: 0.945, capture: 0.82, contain: 0.9 };
+const PHYS = { friction: 470, cushion: 0.79, ballE: 0.945, capture: 0.82, contain: 0.9, pocketCorner: 1.5, pocketSide: 1.2 };
+function pocketScale(p) { return p && p.corner ? (Number(PHYS.pocketCorner) || 1.5) : (Number(PHYS.pocketSide) || 1.2); }
+function pocketMouth(p) { return POCKET_R * pocketScale(p); }
+function pocketCapture(p) { return pocketMouth(p) * PHYS.capture; }
+function pocketContain(p) { return pocketMouth(p) * PHYS.contain; }
 const CUE_POWER_STEPS = 32;
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -1254,7 +1258,7 @@ function simulateStep(dt) {
   for (const b of activeBalls()) {
     if (!b.active) continue;
     const p = nearestPocket(b.x, b.y);
-    if (p && Math.hypot(b.x - p.x, b.y - p.y) < POCKET_R * PHYS.capture) {
+    if (p && Math.hypot(b.x - p.x, b.y - p.y) < pocketCapture(p)) {
       pocketBall(b, p);
     }
   }
@@ -1302,7 +1306,7 @@ function simulateStep(dt) {
     if (b.x < TABLE.x - G.R * 2 || b.x > TABLE.x + TABLE.w + G.R * 2 ||
         b.y < TABLE.y - G.R * 2 || b.y > TABLE.y + TABLE.h + G.R * 2) {
       const p = nearestPocket(b.x, b.y);
-      if (p && Math.hypot(b.x - p.x, b.y - p.y) < POCKET_R * 3.2) { pocketBall(b, p); continue; }
+      if (p && Math.hypot(b.x - p.x, b.y - p.y) < pocketMouth(p) * 3.2) { pocketBall(b, p); continue; }
       b.x = clamp(b.x, TABLE.x + G.R, TABLE.x + TABLE.w - G.R);
       b.y = clamp(b.y, TABLE.y + G.R, TABLE.y + TABLE.h - G.R);
       b.vx = 0; b.vy = 0;
@@ -1339,7 +1343,7 @@ function containBalls() {
   for (const b of activeBalls()) {
     if (!b.active) continue;
     const p = nearestPocket(b.x, b.y);
-    if (p && Math.hypot(b.x - p.x, b.y - p.y) < POCKET_R * PHYS.contain) {
+    if (p && Math.hypot(b.x - p.x, b.y - p.y) < pocketContain(p)) {
       pocketBall(b, p);
       continue;
     }
@@ -1366,7 +1370,7 @@ function nearestPocket(x, y) {
 
 function nearPocketMouth(x, y, extra = 0) {
   for (const p of POCKETS) {
-    if (Math.hypot(x - p.x, y - p.y) < POCKET_R * 2.05 + extra) return true;
+    if (Math.hypot(x - p.x, y - p.y) < pocketMouth(p) * 2.05 + extra) return true;
   }
   return false;
 }
@@ -1846,7 +1850,7 @@ function findFreeSpot(px, py, R, ignore) {
       if (!b.active || b === ignore) continue;
       if (Math.hypot(b.x - x, b.y - y) < 2 * R + 2) return false;
     }
-    if (nearestPocket(x, y) && Math.hypot(x - nearestPocket(x, y).x, y - nearestPocket(x, y).y) < POCKET_R + R) return false;
+    if (nearestPocket(x, y) && Math.hypot(x - nearestPocket(x, y).x, y - nearestPocket(x, y).y) < pocketMouth(nearestPocket(x, y)) + R) return false;
     return true;
   };
   if (valid(px, py)) return { x: px, y: py };
@@ -2022,7 +2026,7 @@ function potCandidate(cue, target, pocket, cueOverride) {
   // position: stay out of pockets and off the cushion
   const np = nearestPocket(cueEnd.x, cueEnd.y);
   const pd = np ? Math.hypot(cueEnd.x - np.x, cueEnd.y - np.y) : 999;
-  if (pd < POCKET_R * 2.6) score -= 380;
+  if (pd < pocketMouth(np) * 2.6) score -= 380;
   const edge = Math.min(cueEnd.x - TABLE.x, TABLE.x + TABLE.w - cueEnd.x,
     cueEnd.y - TABLE.y, TABLE.y + TABLE.h - cueEnd.y);
   if (edge < R * 1.8) score -= 35;
@@ -2284,7 +2288,7 @@ function validCuePosition(x, y, ignore) {
     if (Math.hypot(b.x - x, b.y - y) < 2 * R + 2) return false;
   }
   for (const p of POCKETS) {
-    if (Math.hypot(x - p.x, y - p.y) < POCKET_R + R + 2) return false;
+    if (Math.hypot(x - p.x, y - p.y) < pocketMouth(p) + R + 2) return false;
   }
   return true;
 }
@@ -3660,7 +3664,7 @@ function diamond(x, y, rx, ry) {
 
 function drawPocket(p) {
   const corner = p.corner;
-  const rr = corner ? 30 : 27;
+  const rr = (corner ? 30 : 27) * pocketScale(p);
   ctx.save();
   const rim = ctx.createRadialGradient(p.x - 4, p.y - 4, 3, p.x, p.y, rr);
   rim.addColorStop(0, '#20120a');
@@ -3818,7 +3822,15 @@ function aimPreview(angle) {
     const t = rayCircle(cue.x, cue.y, dx, dy, b.x, b.y, 2 * R);
     if (t !== null && t > 0.01 && t < bestT) { bestT = t; hit = b; }
   }
+  let pocket = null, pocketT = Infinity;
+  for (const p of POCKETS) {
+    const t = rayCircle(cue.x, cue.y, dx, dy, p.x, p.y, pocketCapture(p));
+    if (t !== null && t > 0.01 && t < pocketT) { pocketT = t; pocket = p; }
+  }
   const wall = wallDistance(cue.x, cue.y, dx, dy);
+  if (pocket && pocketT < bestT && pocketT < wall.t) {
+    return { cue, dx, dy, ghost: null, hit: null, pocket, end: { x: pocket.x, y: pocket.y }, bounce: null };
+  }
   if (hit && bestT < wall.t) {
     const gx = cue.x + dx * bestT, gy = cue.y + dy * bestT;
     const objDir = norm(hit.x - gx, hit.y - gy);
@@ -6696,11 +6708,11 @@ function bindReplay() {
    开发者终端 $shell / #root
    仅游戏内控制台，不涉及 Android 系统权限。
    ============================================================ */
-const APP_VERSION = '1.5.6';
+const APP_VERSION = '1.5.8';
 const ROOT_TOTP_SECRET = 'W7C2KZRUDJR5WZ7ZAO6O57OUIAQWJYCS';
 const ROOT_TOTP_PERIOD = 100; // seconds
 const ROOT_UNLOCK_MS = 30 * 60 * 1000;
-const PHYS_DEFAULTS = { friction: 470, cushion: 0.79, ballE: 0.945, capture: 0.82, contain: 0.9 };
+const PHYS_DEFAULTS = { friction: 470, cushion: 0.79, ballE: 0.945, capture: 0.82, contain: 0.9, pocketCorner: 1.5, pocketSide: 1.2 };
 const DEV = {
   rootUntil: 0,
   pendingRoot: false,
@@ -6959,7 +6971,7 @@ function consoleHelp() {
   }
   if (rootAllowed()) {
     termLine('root 命令：', 'ok');
-    termLine('  physics / set <friction|cushion|ballE|capture|contain|aiThink|aiShotThink> <值>');
+    termLine('  physics / set <friction|cushion|ballE|capture|contain|pocketCorner|pocketSide|aiThink|aiShotThink> <值>');
     termLine('  shoot <度> <10-100> / speed <球> <vx> <vy> / freeze');
     termLine('  radius <6-18> / resetphysics');
   } else if (!lanOnline() || G.net.role === 'host') {
@@ -7299,8 +7311,17 @@ function runTerminalCommand(raw) {
     return;
   }
   if (name === 'set') {
+    if (args[0] === 'pocket') {
+      const c = Number(args[1]), side = Number(args[2]);
+      if (!Number.isFinite(c) || !Number.isFinite(side)) { termLine('用法：set pocket <角袋倍率> <边袋倍率>', 'err'); return; }
+      PHYS.pocketCorner = clamp(c, 0.6, 2.2);
+      PHYS.pocketSide = clamp(side, 0.6, 2.2);
+      termLine(`pocket corner=${PHYS.pocketCorner.toFixed(2)} side=${PHYS.pocketSide.toFixed(2)}`, 'ok');
+      rootTouched();
+      return;
+    }
     const key = args[0], val = Number(args[1]);
-    if (!key || !Number.isFinite(val)) { termLine('用法：set <friction|cushion|ballE|capture|contain|aiThink|aiShotThink> <值>', 'err'); return; }
+    if (!key || !Number.isFinite(val)) { termLine('用法：set <friction|cushion|ballE|capture|contain|pocketCorner|pocketSide|aiThink|aiShotThink> <值>', 'err'); return; }
     if (key === 'aishotthink' || key === 'aishotThink' || key === 'aishot') {
       G.aiShotThinkLimit = clamp(Math.floor(val), 0, 10);
       AI_SHOT_LIMIT_OVERRIDE = G.aiShotThinkLimit;
@@ -7317,6 +7338,8 @@ function runTerminalCommand(raw) {
     else if (key === 'cushion') PHYS.cushion = clamp(val, 0, 1.2);
     else if (key === 'ballE') PHYS.ballE = clamp(val, 0, 1.2);
     else if (key === 'capture') PHYS.capture = clamp(val, 0.1, 1.5);
+    else if (key === 'pocketCorner') PHYS.pocketCorner = clamp(val, 0.6, 2.2);
+    else if (key === 'pocketSide') PHYS.pocketSide = clamp(val, 0.6, 2.2);
     else if (key === 'contain') PHYS.contain = clamp(val, 0.1, 1.5);
     else { termLine('未知物理项', 'err'); return; }
     termLine(`${key} = ${Number(PHYS[key]).toFixed(3)}`, 'ok');
@@ -7778,6 +7801,33 @@ function updateSeatTypeButton(index) {
   btn.textContent = opt ? opt.textContent : '玩家';
 }
 
+function seatPickerGroups(index) {
+  const groups = [];
+  const players = [['human', '本地玩家']];
+  if (G && G.net) {
+    const remote = G.players[G.net.localPlayer === 0 ? 1 : 0];
+    if (remote && remote.name) players.push(['human', remote.name]);
+  } else if (LAN.hostRunning && LAN.guestName) {
+    players.push(['human', LAN.guestName]);
+  } else if (LAN.role === 'guest') {
+    players.push(['human', '房主']);
+  }
+  groups.push({ title: '玩家', items: players.map(([v, n]) => ({ value: v, name: n, sub: v === 'human' ? '人类玩家' : '' })) });
+
+  const builtins = [
+    { value: 'local', name: '本地模型', sub: '内置本地算法' },
+    ...Object.entries(WASM_BOTS).map(([k, v]) => ({ value: 'bot-' + k, name: v.name, sub: 'C++ · WASM' })),
+    { value: '__more__', name: '敬请期待更多内置算法', sub: '', disabled: true },
+    { value: '__compile__', name: '编译 C++ >>>', sub: '载入 .so' },
+  ];
+  if (S.customAlgoLoaded) builtins.splice(4, 0, { value: 'custom', name: '外部 C++ .so', sub: S.customAlgoName || '已载入' });
+  groups.push({ title: '内置算法', items: builtins });
+
+  const llms = (S.aiProfiles || []).map((p) => ({ value: 'ai:' + p.id, name: p.name || p.id, sub: 'LLM 模型' }));
+  groups.push({ title: 'LLM 模型', items: llms });
+  return groups;
+}
+
 function openSeatTypePicker(index) {
   SEAT_TYPE_PICK_INDEX = index;
   const title = $('#seatTypeTitle');
@@ -7785,13 +7835,16 @@ function openSeatTypePicker(index) {
   const list = $('#seatTypeList');
   if (!list) return;
   const cur = $('#seat' + index + 'Type').value;
-  list.innerHTML = seatTypeOptions(index).map(([value, label]) => {
-    const sub = value === 'local' ? '内置本地算法' : String(value).startsWith('bot-') ? 'C++ · WASM' : value === 'custom' ? '已载入的外部 .so' : value.startsWith('ai:') ? '大模型 API' : '人类玩家';
-    return `<button type="button" class="seat-type-item${value === cur ? ' active' : ''}" data-seat-value="${esc(value)}"><span>${esc(label)}</span><small>${esc(sub)}</small></button>`;
-  }).join('');
+  list.innerHTML = seatPickerGroups(index).map((group) => `
+    <div class="seat-type-group">
+      <div class="seat-type-head">${esc(group.title)}</div>
+      ${group.items.map((it) => `<button type="button" class="seat-type-item${it.value === cur ? ' active' : ''}${it.disabled ? ' disabled' : ''}" ${it.disabled ? 'disabled' : `data-seat-value="${esc(it.value)}"`}><span>${esc(it.name)}</span><small>${esc(it.sub || '')}</small></button>`).join('')}
+    </div>`).join('');
   list.querySelectorAll('[data-seat-value]').forEach((b) => {
     b.addEventListener('click', () => {
-      $('#seat' + SEAT_TYPE_PICK_INDEX + 'Type').value = b.dataset.seatValue;
+      const v = b.dataset.seatValue;
+      if (v === '__compile__') { closeModal('seatTypeModal'); pickCustomAlgo(); return; }
+      $('#seat' + SEAT_TYPE_PICK_INDEX + 'Type').value = v;
       syncSeatControls();
       updateSeatTypeButton(SEAT_TYPE_PICK_INDEX);
       updateSeatNote();
@@ -7800,6 +7853,7 @@ function openSeatTypePicker(index) {
   });
   openModal('seatTypeModal');
 }
+
 
 function renderSeatSelectors() {
   if (!S.seats) return;
