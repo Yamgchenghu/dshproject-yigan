@@ -998,3 +998,7 @@ body{font-family:system-ui,"Noto Sans SC","Roboto",sans-serif;color:var(--md-on-
   .primary,.ghost{height:34px;font-size:12px}
   .seat-row select,.seat-row .seat-type-btn{height:32px}
 }
+.seat-type-group{display:flex;flex-direction:column;gap:2px;margin-bottom:8px}
+.seat-type-head{font-size:10px;font-weight:600;letter-spacing:.08em;color:var(--md-primary);padding:10px 16px 4px}
+.seat-type-item.disabled{opacity:.38}
+.seat-type-item.disabled small{color:var(--md-on-surface-variant)}
