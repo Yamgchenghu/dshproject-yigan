@@ -124,7 +124,8 @@
       <div class="seat-setup">
         <div class="seat-row">
           <span class="seat-tag">P1</span>
-          <select id="seat0Type" aria-label="玩家1类型"></select>
+          <button type="button" class="seat-type-btn" id="seat0TypeBtn" aria-label="玩家1类型">玩家</button>
+          <select id="seat0Type" class="seat-native" aria-label="玩家1类型" hidden></select>
           <select id="seat0Difficulty" class="seat-diff" aria-label="玩家1难度">
             <option value="easy">休闲</option><option value="normal">标准</option><option value="master">专家</option>
           </select>
@@ -132,7 +133,8 @@
         </div>
         <div class="seat-row">
           <span class="seat-tag">P2</span>
-          <select id="seat1Type" aria-label="玩家2类型"></select>
+          <button type="button" class="seat-type-btn" id="seat1TypeBtn" aria-label="玩家2类型">本地算法</button>
+          <select id="seat1Type" class="seat-native" aria-label="玩家2类型" hidden></select>
           <select id="seat1Difficulty" class="seat-diff" aria-label="玩家2难度">
             <option value="easy">休闲</option><option value="normal">标准</option><option value="master">专家</option>
           </select>
@@ -167,6 +169,13 @@
       <button id="menuTerm" hidden><span>$</span><b>开发者终端</b><small>$shell · #root</small></button>
       <button id="menuExit"><span>⏻</span><b>退出游戏</b><small>关闭 App</small></button>
     </div>
+  </div>
+</div>
+
+<div class="overlay" id="seatTypeModal">
+  <div class="modal protocol-modal seat-type-modal">
+    <div class="modal-head"><div><div class="eyebrow">SEAT</div><h2 id="seatTypeTitle">选择 P1</h2></div><button class="x" data-close="seatTypeModal">✕</button></div>
+    <div class="seat-type-list" id="seatTypeList"></div>
   </div>
 </div>
 
@@ -247,7 +256,7 @@
         <h3>关于</h3>
         <div class="about-row">
           <span>一杆清台</span>
-          <button type="button" id="versionTap" title="连续点击 7 次开启开发者模式">v1.5.5</button>
+          <button type="button" id="versionTap" title="连续点击 7 次开启开发者模式">v1.5.6</button>
           <span id="devState">开发者模式未开启</span>
         </div>
         <button type="button" id="devOpenTerm" class="ghost dev-open" hidden>打开 $shell</button>
