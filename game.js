@@ -196,7 +196,7 @@ let SB = false;
 let AI_THINK_OVERRIDE = null;
 let AI_SHOT_LIMIT_OVERRIDE = null;
 let PHYS_ACC = 0;
-const PHYS_STEP = 1 / 120;
+const PHYS_STEP = 1 / 240;
 const LAN_NET_VERSION = '1.5.1';
 let RECORDER = null;
 let REPLAYS = [];
@@ -2357,11 +2357,11 @@ function simulateShotInSandbox(angle, power) {
     if (!cue || !cue.active) return { error: '白球不在台面' };
     cue.vx = Math.cos(angle) * (230 + clamp(power, 0.1, 1) * 1270);
     cue.vy = Math.sin(angle) * (230 + clamp(power, 0.1, 1) * 1270);
-    const dt = 1 / 120;
+    const dt = PHYS_STEP;
     let steps = 0;
     const frames = [{ t: 0, balls: activeBalls().map((b) => [b.id, Math.round(b.x * 10) / 10, Math.round(b.y * 10) / 10]) }];
     let settled = false;
-    const cap = 5000;
+    const cap = 10000;
     while (steps < cap) {
       G = clone;
       const moving = activeBalls().some((b) => Math.hypot(b.vx, b.vy) > 1.2);
@@ -2369,13 +2369,13 @@ function simulateShotInSandbox(angle, power) {
       simulateStep(dt);
       steps++;
       if (steps % 2 === 0 || steps === cap) {
-        frames.push({ t: Math.round(steps * 1000 / 120), balls: activeBalls().map((b) => [b.id, Math.round(b.x * 10) / 10, Math.round(b.y * 10) / 10]) });
+        frames.push({ t: Math.round(steps * 1000 / 240), balls: activeBalls().map((b) => [b.id, Math.round(b.x * 10) / 10, Math.round(b.y * 10) / 10]) });
       }
     }
     if (!settled) {
       for (const b of activeBalls()) { b.vx = 0; b.vy = 0; }
     }
-    frames.push({ t: Math.round(steps * 1000 / 120), balls: activeBalls().map((b) => [b.id, Math.round(b.x * 10) / 10, Math.round(b.y * 10) / 10]) });
+    frames.push({ t: Math.round(steps * 1000 / 240), balls: activeBalls().map((b) => [b.id, Math.round(b.x * 10) / 10, Math.round(b.y * 10) / 10]) });
     const first = clone.firstContact
       ? { num: clone.firstContact.num, type: clone.firstContact.type, id: clone.firstContact.id, colorName: clone.firstContact.colorName }
       : null;
@@ -6708,7 +6708,7 @@ function bindReplay() {
    开发者终端 $shell / #root
    仅游戏内控制台，不涉及 Android 系统权限。
    ============================================================ */
-const APP_VERSION = '1.5.9';
+const APP_VERSION = '1.5.10';
 const ROOT_TOTP_SECRET = 'W7C2KZRUDJR5WZ7ZAO6O57OUIAQWJYCS';
 const ROOT_TOTP_PERIOD = 100; // seconds
 const ROOT_UNLOCK_MS = 30 * 60 * 1000;
