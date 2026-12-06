@@ -23,3 +23,8 @@
 .c-replay-item{display:flex;justify-content:space-between;padding:9px 10px;border-radius:8px;background:#1a1d1a;font-size:11px;color:#c6d4cc}
 .c-replay-item b{color:#e3c173}
 @media (max-width:620px){.c-main{padding-right:48px}.c-tools{max-width:62%;gap:4px}.c-tools button{height:30px;font-size:10px;padding:0 9px}.c-status{font-size:10px;max-width:55%}.c-top .ghost{font-size:10px;padding:0 9px}}
+.c-net-actions{display:flex;gap:8px;margin:10px 0}
+.c-net-actions button{flex:1}
+.c-shell{margin:8px 18px;padding:10px;height:180px;overflow:auto;background:#0d110d;border:1px solid #343a34;border-radius:10px;font:11px/1.55 ui-monospace,monospace;color:#b9c9bd;white-space:pre-wrap}
+.c-shell-input{display:flex;gap:6px;padding:0 18px 8px}
+.c-shell-input input{flex:1;height:36px;border-radius:8px;border:1px solid #565b54;background:#111411;color:#e6e2da;padding:0 10px;font:12px ui-monospace,monospace}
