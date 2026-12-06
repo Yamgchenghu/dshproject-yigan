@@ -8424,6 +8424,7 @@ function bindEvents() {
   $('#aiProfileDel').addEventListener('click', deleteAiProfile);
   $('#pickBilliards').addEventListener('click', () => { $('#gameSelect').classList.remove('show'); $('#welcome').classList.add('show'); });
   $('#pickCurling').addEventListener('click', () => { location.href = 'curling.html'; });
+  $('#pickMarbles').addEventListener('click', () => { location.href = 'marbles.html'; });
   $('#gameSelectSettings').addEventListener('click', () => openSettings());
   $('#seat0TypeBtn').addEventListener('click', () => openSeatTypePicker(0));
   $('#seat1TypeBtn').addEventListener('click', () => openSeatTypePicker(1));
