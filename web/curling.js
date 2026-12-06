@@ -78,7 +78,7 @@ function newGame(mode, seats) {
   C = {
     mode: m, seats: ss, maxStones: cfg.stones, perTurn: cfg.perTurn, end: 1, maxEnds: 4, score: [0, 0], stones: [], current: 0,
     throws: [0, 0], turnShots: 0, hammer: 1, phase: 'aim', angle: 0, power: 0.55, spin: 1,
-    history: [], winner: null, sweep: false, lastResult: '',
+    history: [], winner: null, sweep: false, log: [], sandboxUsed: 0, lastResult: '',
   };
   startEnd();
   $('#cSettingsModal').classList.remove('show');
@@ -97,6 +97,8 @@ function startEnd() {
   updateHud();
 }
 function teamName(t) { return t === 0 ? '红队' : '蓝队'; }
+function addCurLog(text) { if (!C) return; C.log = C.log || []; C.log.push(String(text)); if (C.log.length > 20) C.log.shift(); renderCurLog(); }
+function renderCurLog() { const el = $('#cLog'); if (!el || !C) return; el.innerHTML = (C.log || []).slice(-4).map((t) => `<div class="log-line">${esc(t)}</div>`).join(''); }
 function housePoints(d) { if (d > RING) return 0; if (d <= RING * .25) return 4; if (d <= RING * .5) return 3; if (d <= RING * .75) return 2; return 1; }
 function humanTurn() {
   if (!C || C.winner || replaying) return false;
@@ -119,7 +121,7 @@ function updateHud() {
   const left = (C.maxStones || 8) - C.throws[C.current];
   $('#cStatus').textContent = C.winner ? `${C.winner === 0 ? '红队' : '蓝队'}获胜` : `${who}· 拉冰壶松手投出 · 本局还剩 ${left} 壶`;
   const fill = $('#cCueFill'); if (fill) fill.style.height = (power * 100) + '%';
-  const stick = $('#cCueStick'); if (stick) stick.style.transform = `translateY(${-power * 46}px)`;
+  const stick = $('#cCueStick'); if (stick) stick.style.transform = `translateY(${power * 46}px)`;
   $('#cSpinL').classList.toggle('active', spin < 0);
   $('#cSpinR').classList.toggle('active', spin > 0);
 }
@@ -261,7 +263,7 @@ function finishThrow(before, frames, thrown) {
   C.throws[C.current]++;
   C.turnShots++;
   if (C.throws[0] >= (C.maxStones || 8) && C.throws[1] >= (C.maxStones || 8)) { scoreEnd(); return; }
-  if (C.turnShots >= (C.perTurn || 2)) { C.current = 1 - C.current; C.turnShots = 0; }
+  if (C.turnShots >= (C.perTurn || 2)) { C.current = 1 - C.current; C.turnShots = 0; C.sandboxUsed = 0; }
   C.phase = 'aim';
   updateHud();
   if (net.role === 'host') sendNetState();
@@ -273,6 +275,7 @@ function scoreEnd() {
   for (const s of C.stones) pts[s.team] += housePoints(Math.hypot(s.x - HOUSE.x, s.y - HOUSE.y));
   C.score[0] += pts[0]; C.score[1] += pts[1];
   C.lastResult = `红 +${pts[0]} / 蓝 +${pts[1]}`;
+  addCurLog(`本局结算：红 +${pts[0]} / 蓝 +${pts[1]}`);
   C.phase = 'resolving';
   C.live = false;
   updateHud();
@@ -287,6 +290,18 @@ function scoreEnd() {
     if (net.role === 'host') sendNetState();
     if (C.seats && C.seats[C.current] && C.seats[C.current].type !== 'human') aiTurn();
   }, 1100);
+}
+
+function sandboxCurl(a, p, sp) {
+  if (!C) return null;
+  const saved = clone(C.stones);
+  const s = { x: START.x, y: START.y, vx: Math.cos(a) * (180 + p * 320), vy: Math.sin(a) * (180 + p * 320), team: C.current, moving: true, spin: sp };
+  C.stones.push(s);
+  for (let i = 0; i < 1200 && C.stones.some((x) => x.moving); i++) step(1 / 120);
+  const dist = Math.hypot(s.x - HOUSE.x, s.y - HOUSE.y);
+  const out = s.x < SHEET.x || s.x > SHEET.x + SHEET.w || s.y < SHEET.y || s.y > SHEET.y + SHEET.h;
+  C.stones = saved;
+  return { dist: Math.round(dist), points: housePoints(dist), out };
 }
 
 function aiTurn() {
@@ -308,6 +323,12 @@ function aiTurn() {
       p = clamp(((Math.sqrt(2 * ICE_DEC * Math.max(40, dist)) - 180) / 320) + .03, .35, 1);
       sp = Math.random() < .5 ? -1 : 1;
     }
+    let sandboxText = '沙箱：未调用';
+    if (C.mode !== 'lan-host' && C.mode !== 'lan-guest' && C.seats[C.current].type === 'llm') {
+      const lim = (C.seats[C.current].difficulty === 'master' ? 5 : C.seats[C.current].difficulty === 'normal' ? 1 : 0);
+      if (a && lim > (C.sandboxUsed || 0)) { C.sandboxUsed = (C.sandboxUsed || 0) + 1; const sim = sandboxCurl(a, p, sp); sandboxText = `沙箱：${sim ? (sim.out ? '出界' : `距圆心 ${sim.dist}`) : '失败'}`; }
+    }
+    addCurLog(`${teamName(C.current)} AI：角度 ${(a * 180 / Math.PI).toFixed(1)}° · 力度 ${Math.round(p * 100)}% · ${sandboxText}`);
     angle = a; fine = 0; power = p; spin = sp;
     updateHud(); draw();
     setTimeout(() => { if (C && C.phase === 'aim' && C.current === 1) throwStone(); }, 500);
