@@ -98,6 +98,45 @@ const PROVIDERS = {
 };
 
 
+const AVATAR_BY_PROVIDER = {
+  deepseek: 'avatars/deepseek.png',
+  openai: 'avatars/gpt.png',
+  claude: 'avatars/claude.png',
+  gemini: 'avatars/gemini.png',
+  zhipu: 'avatars/glm.png',
+  qwen: 'avatars/qwen.png',
+  moonshot: 'avatars/kimi.png',
+};
+function avatarForProvider(provider, model, name) {
+  const key = String(provider || '').toLowerCase();
+  if (AVATAR_BY_PROVIDER[key]) return AVATAR_BY_PROVIDER[key];
+  const text = (String(model || '') + ' ' + String(name || '')).toLowerCase();
+  if (text.includes('deepseek')) return 'avatars/deepseek.png';
+  if (text.includes('qwen') || text.includes('千问') || text.includes('通义')) return 'avatars/qwen.png';
+  if (text.includes('gpt') || text.includes('openai')) return 'avatars/gpt.png';
+  if (text.includes('claude')) return 'avatars/claude.png';
+  if (text.includes('gemini')) return 'avatars/gemini.png';
+  if (text.includes('glm') || text.includes('智谱')) return 'avatars/glm.png';
+  if (text.includes('kimi') || text.includes('moonshot')) return 'avatars/kimi.png';
+  if (text.includes('grok')) return 'avatars/grok.png';
+  return '';
+}
+function avatarForSeat(seat) {
+  if (!seat) return '';
+  if (seat.type === 'bot-deepseek') return 'avatars/deepseek.png';
+  if (seat.type === 'bot-qwen') return 'avatars/qwen.png';
+  if (seat.type === 'ai') {
+    const p = getAiProfile(seat.aiId);
+    if (p) return avatarForProvider(p.provider, p.model, p.name);
+  }
+  return '';
+}
+function avatarForValue(value) {
+  if (String(value).startsWith('bot-')) return avatarForSeat({ type: value });
+  if (String(value).startsWith('ai:')) return avatarForSeat({ type: 'ai', aiId: String(value).slice(3) });
+  return '';
+}
+
 const DEFAULT_SETTINGS = {
   mode: '8ball',
   opponent: 'local',
@@ -990,7 +1029,7 @@ function updateHUD() {
       small = '分';
     }
     return `<div class="pcard ${active ? 'active' : ''} ${isAi ? 'ai' : ''} ${G.winner === i ? 'winner' : ''}">
-      <div class="pava">${isAi ? 'AI' : isLocal ? '你' : (i === 0 ? 'P1' : 'P2')}</div>
+      <div class="pava">${avatarForSeat(G.seats[i]) ? `<img src="${avatarForSeat(G.seats[i])}" alt="">` : (isAi ? 'AI' : isLocal ? '你' : (i === 0 ? 'P1' : 'P2'))}</div>
       <div class="pmain">
         <div class="ptop"><b>${esc(p.name)}</b>${tag}</div>
         <div class="pballs">${chips}</div>
@@ -7862,7 +7901,7 @@ function openSeatTypePicker(index) {
   list.innerHTML = seatPickerGroups(index).map((group) => `
     <div class="seat-type-group">
       <div class="seat-type-head">${esc(group.title)}</div>
-      ${group.items.map((it) => `<button type="button" class="seat-type-item${it.value === cur ? ' active' : ''}${it.disabled ? ' disabled' : ''}" ${it.disabled ? 'disabled' : `data-seat-value="${esc(it.value)}"`}><span>${esc(it.name)}</span><small>${esc(it.sub || '')}</small></button>`).join('')}
+      ${group.items.map((it) => { const av = avatarForValue(it.value); return `<button type="button" class="seat-type-item${it.value === cur ? ' active' : ''}${it.disabled ? ' disabled' : ''}" ${it.disabled ? 'disabled' : `data-seat-value="${esc(it.value)}"`}>${av ? `<img class="seat-avatar" src="${av}" alt="">` : '<span class="seat-avatar empty"></span>'}<span>${esc(it.name)}</span><small>${esc(it.sub || '')}</small></button>`; }).join('')}
     </div>`).join('');
   list.querySelectorAll('[data-seat-value]').forEach((b) => {
     b.addEventListener('click', () => {
