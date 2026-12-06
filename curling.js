@@ -13,9 +13,21 @@ let view = { scale: 1, ox: 0, oy: 0, dpr: 1 };
 let C = null, raf = 0, last = 0, power = 0.55, angle = 0, fine = 0, spin = 1;
 let replaying = false;
 let net = { role: '', peer: null, conn: null, code: '', connected: false };
-const S = (() => { try { return JSON.parse(localStorage.getItem('yigan.settings.v1') || '{}'); } catch (e) { return {}; } })();
+function loadSharedSettings() {
+  let raw = '';
+  try { if (window.Android && typeof window.Android.loadPrefs === 'function') raw = window.Android.loadPrefs() || ''; } catch (e) {}
+  if (!raw) { try { raw = localStorage.getItem('yigan.settings.v1') || ''; } catch (e) {} }
+  try { return raw ? JSON.parse(raw) : {}; } catch (e) { return {}; }
+}
+function saveSharedSettings() {
+  const raw = JSON.stringify(S);
+  try { localStorage.setItem('yigan.settings.v1', raw); } catch (e) {}
+  try { if (window.Android && typeof window.Android.savePrefs === 'function') window.Android.savePrefs(raw); } catch (e) {}
+}
+const S = loadSharedSettings();
 
 function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 function clone(v) { return JSON.parse(JSON.stringify(v)); }
 function sleep(ms) { return new Promise((r) => setTimeout(r, ms)); }
 
@@ -331,7 +343,7 @@ function openSettings() {
 
 function applySettings() {
   S.curlingMode = $('#cMode').value; S.difficulty = $('#cDifficulty').value;
-  try { localStorage.setItem('yigan.settings.v1', JSON.stringify(S)); } catch (e) {}
+  saveSharedSettings();
   newGame($('#cMode').value, readCurlingSeats());
 }
 
@@ -618,7 +630,7 @@ $('#cReplay').addEventListener('click', openReplay);
 $('#cPlayReplay').addEventListener('click', playReplay);
 $('#cBack').addEventListener('click', () => { $('#cLobby').classList.add('show'); });
 $('#cLobbyBack').addEventListener('click', () => { location.href = 'index.html'; });
-$('#cStart').addEventListener('click', () => { const sm=$('#cSubMode').value; S.curlingSubMode=sm; try{localStorage.setItem('yigan.settings.v1',JSON.stringify(S));}catch(e){} $('#cLobby').classList.remove('show'); newGame($('#cMode').value || 'ai', readCurlingSeats()); });
+$('#cStart').addEventListener('click', () => { const sm=$('#cSubMode').value; S.curlingSubMode=sm; saveSharedSettings(); $('#cLobby').classList.remove('show'); newGame($('#cMode').value || 'ai', readCurlingSeats()); });
 let cFineDrag=null;
 const cKnob=$('#cFineKnob');
 if(cKnob){cKnob.addEventListener('pointerdown',(e)=>{cFineDrag={id:e.pointerId,y:e.clientY,f:fine};try{cKnob.setPointerCapture(e.pointerId)}catch(err){};e.preventDefault();});cKnob.addEventListener('pointermove',(e)=>{if(!cFineDrag||e.pointerId!==cFineDrag.id)return;fine=clamp(cFineDrag.f+(e.clientY-cFineDrag.y)*0.0008,-.08,.08);$('#cFineVal').textContent=(fine*180/Math.PI).toFixed(1)+'°';cKnob.style.transform='rotate('+(fine*180/Math.PI*1.5)+'deg)';draw();});cKnob.addEventListener('pointerup',()=>{cFineDrag=null});}
@@ -640,6 +652,7 @@ function resize() {
   draw();
 }
 window.addEventListener('resize', resize);
+renderCurlingSeats();
 newGame('ai');
 resize();
 })();
