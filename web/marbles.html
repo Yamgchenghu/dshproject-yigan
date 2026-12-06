@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>打弹子 · 清台冰壶</title>
+<link rel="stylesheet" href="style.css"><link rel="stylesheet" href="marbles.css"></head>
+<body class="marble-body">
+<div id="marbleApp">
+  <header class="m-top">
+    <button class="ghost" id="mBack">← 主菜单</button>
+    <div class="m-score" id="mScore"></div>
+    <div class="m-top-actions"><button class="ghost" id="mReplay">回放</button><button class="ghost" id="mSettings">设置</button></div>
+  </header>
+  <main class="m-main">
+    <canvas id="mField" width="1000" height="550"></canvas>
+    <div class="m-status" id="mStatus">拖拽瞄准，拉动弹珠松手弹出</div>
+    <div class="m-tools"><button class="ghost" id="mSandbox">沙箱</button></div>
+    <div class="m-power" id="mPower"><div class="m-power-track"><div class="m-power-fill" id="mPowerFill"></div><div class="m-power-stone" id="mPowerStone"><i></i></div></div><span>力度</span></div>
+  </main>
+</div>
+<div class="overlay" id="mSettingsModal"><div class="modal protocol-modal"><div class="modal-head"><div><div class="eyebrow">MARBLES</div><h2>打弹子设置</h2></div><button class="x" data-mclose="mSettingsModal">✕</button></div>
+  <div class="settings-scroll"><div class="field-row"><label class="field"><span>对手</span><select id="mMode"><option value="ai">单人 + 本地算法</option><option value="llm">单人 + LLM</option><option value="pvp">双人同机</option></select></label><label class="field"><span>难度</span><select id="mDifficulty"><option value="easy">休闲</option><option value="normal">标准</option><option value="master">大师</option></select></label></div><div class="field-row"><label class="field"><span>LLM 配置</span><select id="mProfile"></select></label></div><p class="fineprint">每人 3 颗彩头；把圈内弹珠打出圈就赢走。自己的弹珠停在圈内可继续打。</p></div>
+  <div class="modal-actions"><button class="ghost" data-mclose="mSettingsModal">关闭</button><button class="primary" id="mApply">应用并重开</button></div></div></div>
+<div class="overlay" id="mReplayModal"><div class="modal protocol-modal"><div class="modal-head"><div><div class="eyebrow">REPLAY</div><h2>打弹子回放</h2></div><button class="x" data-mclose="mReplayModal">✕</button></div><div class="m-replay-list" id="mReplayList"></div><div class="modal-actions"><button class="ghost" data-mclose="mReplayModal">关闭</button><button class="primary" id="mPlayReplay">播放</button></div></div></div>
+<script src="marbles.js"></script></body></html>
