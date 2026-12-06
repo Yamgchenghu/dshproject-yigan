@@ -33,7 +33,7 @@ function newGame(mode) {
   const m = mode || ($('#mMode') ? $('#mMode').value : 'ai');
   const n = clamp(parseInt(($('#mPlayers') && $('#mPlayers').value) || S.marblePlayers || '2', 10) || 2, 2, 4);
   S.marblePlayers = n;
-  M = { mode: m, players: n, scores: Array(n).fill(0), current: 0, targets: [], shooter: null, phase: 'aim', history: [], winner: null, end: 0 };
+  M = { mode: m, players: n, scores: Array(n).fill(0), current: 0, targets: [], shooter: null, phase: 'aim', history: [], winner: null, end: 0, log: [] };
   for (let t = 0; t < n * 2; t++) {
     const a = Math.random() * Math.PI * 2, rr = Math.random() * (CIRCLE.r - 22);
     M.targets.push({ x: CIRCLE.x + Math.cos(a) * rr, y: CIRCLE.y + Math.sin(a) * rr, vx: 0, vy: 0, team: t % n, moving: false });
@@ -49,11 +49,14 @@ function resetShooter() {
 }
 function humanTurn() { return M && !M.winner && !replaying && (M.mode === 'pvp' || M.current === 0); }
 function updateHud() {
-  $('#mScore').innerHTML = M.scores.map((s, i) => `<span style="color:${TEAM[i]}">${MARBLE_NAMES[i]}<b style="color:${TEAM[i]}">${s}</b></span>`).join('');
-  let who = M.mode === 'pvp' ? `P${M.current + 1}` : (M.current === 0 ? '你' : 'AI');
+  $('#mScore').innerHTML = M.scores.map((s, i) => `<div class="pcard ${M.current === i ? 'active' : ''}"><div class="pava" style="color:${TEAM[i]}">${i === 0 ? '你' : 'AI'}</div><div class="pmain"><div class="ptop"><b>${MARBLE_NAMES[i]}</b><span class="ptag">${i === 0 ? 'YOU' : 'AI'}</span></div><div class="pballs"><span class="log-line">弹珠</span></div></div><div class="pnum"><b>${s}</b><small>分</small></div></div>`).join('');
+  let who = M.mode === 'pvp' ? `P${M.current + 1}` : (M.current === 0 ? '你' : `AI ${M.current}`);
+  const mt = $('#mMatchLine'); if (mt) mt.textContent = `${who} 回合`;
+  $('#mModeTag2').textContent = `${M.players}P`;
   $('#mStatus').textContent = (M.winner !== null && M.winner !== undefined) ? (M.winner === -1 ? '平局' : `${M.winner === 0 ? '你' : MARBLE_NAMES[M.winner]}获胜`) : `${who}：拖拽瞄准，拉动弹珠松手`;
-  $('#mPowerStone').style.bottom = (power * 100) + '%';
-  $('#mPowerFill').style.height = (power * 100) + '%';
+  const fill = $('#mCueFill'); if (fill) fill.style.height = (power * 100) + '%';
+  const stick = $('#mCueStick'); if (stick) stick.style.transform = `translateY(${power * 46}px)`;
+  const lg = $('#mLog'); if (lg) lg.innerHTML = (M.log || []).slice(-4).map((t) => `<div class="log-line">${t}</div>`).join('');
 }
 function drawRod() {
   const a = angle + fine, cx = M.shooter.x, cy = M.shooter.y;
@@ -132,8 +135,8 @@ function collide(a, b) {
     a.moving = b.moving = true;
   }
 }
-function fire(a = angle + fine, p = power) {
-  if (!M || M.winner || M.phase !== 'aim' || !humanTurn()) return;
+function fire(a = angle + fine, p = power, force = false) {
+  if (!M || M.winner || M.phase !== 'aim' || (!force && !humanTurn())) return;
   angle = a; power = p; M.phase = 'sliding';
   const before = clone({ targets: M.targets, shooter: M.shooter });
   const sh = M.shooter;
@@ -182,8 +185,9 @@ function aiTurn() {
       p = clamp(.45 + Math.hypot((t ? t.x : CIRCLE.x) - M.shooter.x, (t ? t.y : CIRCLE.y) - M.shooter.y) / 900, .4, .95);
       a = Math.atan2(t.y - M.shooter.y, t.x - M.shooter.x) + (Math.random() * 2 - 1) * err;
     }
+    M.log = M.log || []; M.log.push(`${M.current === 0 ? '你' : 'AI ' + M.current}：角度 ${(a * 180 / Math.PI).toFixed(1)}° · 力度 ${Math.round(p * 100)}%`); if (M.log.length > 20) M.log.shift();
     angle = a; fine = 0; power = p; updateHud(); draw();
-    setTimeout(() => { if (M && M.phase === 'aim' && M.current === 1) fire(a, p); }, 450);
+    setTimeout(() => { if (M && M.phase === 'aim' && M.current !== 0) fire(a, p, true); }, 450);
   }, 600);
 }
 async function askLLM() {
@@ -245,18 +249,21 @@ canvas.addEventListener('pointerdown', (e) => {
   const x = (e.clientX - r.left - view.ox) / view.scale, y = (e.clientY - r.top - view.oy) / view.scale;
   angle = Math.atan2(y - M.shooter.y, x - M.shooter.x); fine = 0; draw();
 });
-const pstone = $('#mPowerStone');
-function setPower(e) { const t = $('.m-power-track').getBoundingClientRect(); power = clamp((e.clientY - t.top) / t.height, .08, 1); updateHud(); }
-pstone.addEventListener('pointerdown', (e) => { pstone.setPointerCapture(e.pointerId); setPower(e); });
-pstone.addEventListener('pointermove', (e) => { if (pstone.hasPointerCapture(e.pointerId)) setPower(e); });
-pstone.addEventListener('pointerup', (e) => { if (pstone.hasPointerCapture(e.pointerId)) { setPower(e); if (M && M.phase === 'aim' && humanTurn()) fire(); } });
+const mCueTrack = $('#mCueTrack');
+function setPower(e) { const t = mCueTrack.getBoundingClientRect(); power = clamp((e.clientY - t.top) / t.height, .08, 1); updateHud(); draw(); }
+let mCueDrag = false;
+if (mCueTrack) {
+  mCueTrack.addEventListener('pointerdown', (e) => { if (!humanTurn() || M.phase !== 'aim') return; mCueDrag = true; mCueTrack.setPointerCapture(e.pointerId); setPower(e); });
+  mCueTrack.addEventListener('pointermove', (e) => { if (mCueDrag) setPower(e); });
+  mCueTrack.addEventListener('pointerup', (e) => { if (!mCueDrag) return; mCueDrag = false; setPower(e); if (M && M.phase === 'aim' && humanTurn()) fire(); });
+  mCueTrack.addEventListener('pointercancel', () => { mCueDrag = false; });
+}
 $('#mProfile').addEventListener('change', () => { const ps=Array.isArray(S.aiProfiles)?S.aiProfiles:[]; const p=ps.find(x=>x.id===$('#mProfile').value); const im=$('#mProfileAvatar'); if(im) im.src=avatarForProfile(p); });
+$('#mFineReset').addEventListener('click', () => { fine = 0; $('#mFineVal').textContent = '0.0°'; draw(); });
 $('#mSandbox').addEventListener('click', sandbox);
 let mFineDrag=null;
 const mKnob=$('#mFineKnob');
 if(mKnob){mKnob.addEventListener('pointerdown',(e)=>{mFineDrag={id:e.pointerId,y:e.clientY,f:fine};try{mKnob.setPointerCapture(e.pointerId)}catch(err){};e.preventDefault();});mKnob.addEventListener('pointermove',(e)=>{if(!mFineDrag||e.pointerId!==mFineDrag.id)return;fine=clamp(mFineDrag.f+(e.clientY-mFineDrag.y)*0.0008,-.08,.08);$('#mFineVal').textContent=(fine*180/Math.PI).toFixed(1)+'°';mKnob.style.transform='rotate('+(fine*180/Math.PI*1.5)+'deg)';draw();});mKnob.addEventListener('pointerup',()=>{mFineDrag=null});}
-$('#mFineL').addEventListener('click', () => { fine = clamp(fine - .001745, -.08, .08); $('#mFineVal').textContent = (fine * 180 / Math.PI).toFixed(1) + '°'; draw(); });
-$('#mFineR').addEventListener('click', () => { fine = clamp(fine + .001745, -.08, .08); $('#mFineVal').textContent = (fine * 180 / Math.PI).toFixed(1) + '°'; draw(); });
 $('#mSettings').addEventListener('click', openSettings);
 $('#mApply').addEventListener('click', applySettings);
 $('#mSettingsHome').addEventListener('click', () => { location.href = 'index.html'; });
