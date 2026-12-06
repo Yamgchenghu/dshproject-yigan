@@ -107,6 +107,11 @@ const AVATAR_BY_PROVIDER = {
   qwen: 'avatars/qwen.png',
   moonshot: 'avatars/kimi.png',
   minimax: 'avatars/minimax.png',
+  doubao: 'avatars/doubao.png',
+  volc: 'avatars/doubao.png',
+  step: 'avatars/stepfun.png',
+  mimo: 'avatars/mimo.png',
+  stepfun: 'avatars/stepfun.png',
 };
 function avatarForProvider(provider, model, name) {
   const key = String(provider || '').toLowerCase();
@@ -121,6 +126,9 @@ function avatarForProvider(provider, model, name) {
   if (text.includes('kimi') || text.includes('moonshot')) return 'avatars/kimi.png';
   if (text.includes('grok')) return 'avatars/grok.png';
   if (text.includes('minimax')) return 'avatars/minimax.png';
+  if (text.includes('doubao') || text.includes('豆包')) return 'avatars/doubao.png';
+  if (text.includes('mimo')) return 'avatars/mimo.png';
+  if (text.includes('stepfun') || text.includes('阶跃')) return 'avatars/stepfun.png';
   return '';
 }
 function avatarForSeat(seat) {
@@ -6795,7 +6803,7 @@ function bindReplay() {
    开发者终端 $shell / #root
    仅游戏内控制台，不涉及 Android 系统权限。
    ============================================================ */
-const APP_VERSION = '2.1.10';
+const APP_VERSION = '2.1.11';
 const ROOT_TOTP_SECRET = 'W7C2KZRUDJR5WZ7ZAO6O57OUIAQWJYCS';
 const ROOT_TOTP_PERIOD = 100; // seconds
 const ROOT_UNLOCK_MS = 30 * 60 * 1000;
