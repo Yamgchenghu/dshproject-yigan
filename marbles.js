@@ -7,7 +7,7 @@ const CIRCLE = { x: 500, y: 275, r: 85 };
 const START = { x: 500, y: 505 };
 const R = 9;
 const canvas = $('#mField'), ctx = canvas.getContext('2d');
-let M = null, power = .55, angle = -Math.PI / 2, replaying = false, last = 0;
+let M = null, power = .55, angle = -Math.PI / 2, fine = 0, replaying = false, last = 0;
 const S = (() => { try { return JSON.parse(localStorage.getItem('yigan.settings.v1') || '{}'); } catch (e) { return {}; } })();
 const TEAM = ['#e05a5a', '#5a9ae0', '#e0b45a', '#8fd08f'];
 const MARBLE_NAMES = ['P1', 'P2', 'P3', 'P4'];
@@ -43,6 +43,15 @@ function updateHud() {
   $('#mPowerStone').style.bottom = (power * 100) + '%';
   $('#mPowerFill').style.height = (power * 100) + '%';
 }
+function drawRod() {
+  const a = angle + fine, cx = M.shooter.x, cy = M.shooter.y;
+  const len = 40 + power * 90;
+  const x1 = cx - Math.cos(a) * (R + 9), y1 = cy - Math.sin(a) * (R + 9);
+  const x2 = cx - Math.cos(a) * (R + 9 + len), y2 = cy - Math.sin(a) * (R + 9 + len);
+  ctx.save(); ctx.lineCap = 'round'; ctx.strokeStyle = '#3a2417'; ctx.lineWidth = 8; ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+  ctx.strokeStyle = '#c8a05c'; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke(); ctx.fillStyle = '#e3c173'; ctx.beginPath(); ctx.arc(x2, y2, 4, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+}
+
 function draw() {
   ctx.clearRect(0, 0, W, H); ctx.fillStyle = '#0b0e0b'; ctx.fillRect(0, 0, W, H);
   // ground
@@ -58,9 +67,10 @@ function draw() {
   ctx.beginPath(); ctx.moveTo(FIELD.x + 30, START.y); ctx.lineTo(FIELD.x + FIELD.w - 30, START.y); ctx.stroke();
   for (const t of M.targets) drawMarble(t, false);
   if (M.shooter) drawMarble(M.shooter, true);
+  if (M.phase === 'aim' && M.shooter) drawRod();
   if (M.phase === 'aim' && humanTurn()) {
     ctx.save(); ctx.setLineDash([8, 8]); ctx.strokeStyle = 'rgba(227,193,115,.9)'; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.moveTo(M.shooter.x, M.shooter.y); ctx.lineTo(M.shooter.x + Math.cos(angle) * 180, M.shooter.y + Math.sin(angle) * 180); ctx.stroke(); ctx.restore();
+    ctx.beginPath(); ctx.moveTo(M.shooter.x, M.shooter.y); ctx.lineTo(M.shooter.x + Math.cos(angle + fine) * 180, M.shooter.y + Math.sin(angle + fine) * 180); ctx.stroke(); ctx.restore();
   }
 }
 function drawMarble(b, shooter) {
@@ -110,7 +120,7 @@ function collide(a, b) {
     a.moving = b.moving = true;
   }
 }
-function fire(a = angle, p = power) {
+function fire(a = angle + fine, p = power) {
   if (!M || M.winner || M.phase !== 'aim' || !humanTurn()) return;
   angle = a; power = p; M.phase = 'sliding';
   const before = clone({ targets: M.targets, shooter: M.shooter });
@@ -160,7 +170,7 @@ function aiTurn() {
       p = clamp(.45 + Math.hypot((t ? t.x : CIRCLE.x) - M.shooter.x, (t ? t.y : CIRCLE.y) - M.shooter.y) / 900, .4, .95);
       a = Math.atan2(t.y - M.shooter.y, t.x - M.shooter.x) + (Math.random() * 2 - 1) * err;
     }
-    angle = a; power = p; updateHud(); draw();
+    angle = a; fine = 0; power = p; updateHud(); draw();
     setTimeout(() => { if (M && M.phase === 'aim' && M.current === 1) fire(a, p); }, 450);
   }, 600);
 }
@@ -219,7 +229,7 @@ canvas.addEventListener('pointerdown', (e) => {
   if (!humanTurn() || M.phase !== 'aim') return;
   const r = canvas.getBoundingClientRect();
   const x = (e.clientX - r.left) / r.width * W, y = (e.clientY - r.top) / r.height * H;
-  angle = Math.atan2(y - M.shooter.y, x - M.shooter.x); draw();
+  angle = Math.atan2(y - M.shooter.y, x - M.shooter.x); fine = 0; draw();
 });
 const pstone = $('#mPowerStone');
 function setPower(e) { const t = $('.m-power-track').getBoundingClientRect(); power = clamp((e.clientY - t.top) / t.height, .08, 1); updateHud(); }
@@ -228,6 +238,8 @@ pstone.addEventListener('pointermove', (e) => { if (pstone.hasPointerCapture(e.p
 pstone.addEventListener('pointerup', (e) => { if (pstone.hasPointerCapture(e.pointerId)) { setPower(e); if (M && M.phase === 'aim' && humanTurn()) fire(); } });
 $('#mProfile').addEventListener('change', () => { const ps=Array.isArray(S.aiProfiles)?S.aiProfiles:[]; const p=ps.find(x=>x.id===$('#mProfile').value); const im=$('#mProfileAvatar'); if(im) im.src=avatarForProfile(p); });
 $('#mSandbox').addEventListener('click', sandbox);
+$('#mFineL').addEventListener('click', () => { fine = clamp(fine - .001745, -.08, .08); $('#mFineVal').textContent = (fine * 180 / Math.PI).toFixed(1) + '°'; draw(); });
+$('#mFineR').addEventListener('click', () => { fine = clamp(fine + .001745, -.08, .08); $('#mFineVal').textContent = (fine * 180 / Math.PI).toFixed(1) + '°'; draw(); });
 $('#mSettings').addEventListener('click', openSettings);
 $('#mApply').addEventListener('click', applySettings);
 $('#mReplay').addEventListener('click', openReplay);
