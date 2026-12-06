@@ -9,6 +9,7 @@ const R = 9;
 const canvas = $('#mField'), ctx = canvas.getContext('2d');
 let view = { scale: 1, ox: 0, oy: 0, dpr: 1 };
 let M = null, power = .55, angle = -Math.PI / 2, fine = 0, replaying = false, last = 0;
+let net = { role: '', peer: null, conn: null, code: '', connected: false };
 function loadSharedSettings() {
   let raw = '';
   try { if (window.Android && typeof window.Android.loadPrefs === 'function') raw = window.Android.loadPrefs() || ''; } catch (e) {}
@@ -47,7 +48,12 @@ function resetShooter() {
   const off = (M.current - (M.players - 1) / 2) * 48;
   M.shooter = { x: START.x + off, y: START.y, vx: 0, vy: 0, team: M.current, moving: false };
 }
-function humanTurn() { return M && !M.winner && !replaying && (M.mode === 'pvp' || M.current === 0); }
+function humanTurn() {
+  if (!M || M.winner || replaying) return false;
+  if (M.mode === 'lan-host') return M.current === 0 && net.connected;
+  if (M.mode === 'lan-guest') return M.current === 1 && net.connected;
+  return M.mode === 'pvp' || M.current === 0;
+}
 function updateHud() {
   $('#mScore').innerHTML = M.scores.map((s, i) => `<div class="pcard ${M.current === i ? 'active' : ''}"><div class="pava" style="color:${TEAM[i]}">${i === 0 ? '你' : 'AI'}</div><div class="pmain"><div class="ptop"><b>${MARBLE_NAMES[i]}</b><span class="ptag">${i === 0 ? 'YOU' : 'AI'}</span></div><div class="pballs"><span class="log-line">弹珠</span></div></div><div class="pnum"><b>${s}</b><small>分</small></div></div>`).join('');
   let who = M.mode === 'pvp' ? `P${M.current + 1}` : (M.current === 0 ? '你' : `AI ${M.current}`);
@@ -137,6 +143,7 @@ function collide(a, b) {
 }
 function fire(a = angle + fine, p = power, force = false) {
   if (!M || M.winner || M.phase !== 'aim' || (!force && !humanTurn())) return;
+  if (M.mode === 'lan-guest' && !force) { netSend({ type: 'request', angle: a, power: p }); M.phase = 'waiting'; updateHud(); return; }
   angle = a; power = p; M.phase = 'sliding';
   const before = clone({ targets: M.targets, shooter: M.shooter });
   const sh = M.shooter;
@@ -153,10 +160,11 @@ function fire(a = angle + fine, p = power, force = false) {
 }
 function showMarblesOver() {
   if (!M || (M.winner !== 0 && M.winner !== 1 && M.winner !== 2 && M.winner !== 3 && M.winner !== -1)) return;
-  const win = M.winner === -1 ? '' : (M.winner === 0 ? 'VICTORY' : 'LOSE');
+  const local = M.mode === 'lan-guest' ? 1 : 0;
+  const win = M.winner === -1 ? '' : (M.winner === local ? 'VICTORY' : 'LOSE');
   $('#mOverTitle').textContent = M.winner === -1 ? 'DRAW' : win;
-  $('#mOverEmblem').textContent = M.winner === -1 ? '🤝' : (M.winner === 0 ? '🏆' : '●');
-  $('#mOverSub').textContent = M.winner === -1 ? '平局' : (M.winner === 0 ? '你赢了' : `${MARBLE_NAMES[M.winner]}赢了`);
+  $('#mOverEmblem').textContent = M.winner === -1 ? '🤝' : (M.winner === local ? '🏆' : '●');
+  $('#mOverSub').textContent = M.winner === -1 ? '平局' : (M.winner === local ? '你赢了' : `${MARBLE_NAMES[M.winner]}赢了`);
   $('#mOverScore').textContent = M.scores.join(' : ');
   $('#mOverModal').classList.add('show');
 }
@@ -173,17 +181,18 @@ function finishShot(before, frames) {
     const mx = Math.max(...M.scores);
     const winners = M.scores.map((x, i) => x === mx ? i : -1).filter((i) => i >= 0);
     M.winner = winners.length === 1 ? winners[0] : -1;
-    M.phase = 'over'; updateHud(); draw(); showMarblesOver(); return;
+    M.phase = 'over'; updateHud(); draw(); showMarblesOver(); if (net.role === 'host') sendNetState(); return;
   }
   if (!inside) M.current = (M.current + 1) % M.players;
   resetShooter();
   M.phase = 'aim'; updateHud(); draw();
-  if ((M.mode === 'ai' || M.mode === 'llm') && M.current !== 0) aiTurn();
+  if (net.role === 'host') sendNetState();
+  if ((M.mode === 'ai' || M.mode === 'llm' || M.mode === 'lan-host') && M.current !== 0) aiTurn();
 }
 function aiTurn() {
-  if (!M || M.winner || M.phase !== 'aim' || M.current === 0) return;
+  if (!M || M.winner || M.phase !== 'aim' || M.current === 0 || M.mode === 'lan-guest') return;
   setTimeout(async () => {
-    if (!M || M.winner || M.phase !== 'aim' || M.current === 0) return;
+    if (!M || M.winner || M.phase !== 'aim' || M.current === 0 || M.mode === 'lan-guest') return;
     const t = M.targets.filter((b) => Math.hypot(b.x - CIRCLE.x, b.y - CIRCLE.y) < CIRCLE.r)[0] || M.targets[0];
     let a = t ? Math.atan2(t.y - M.shooter.y, t.x - M.shooter.x) : -Math.PI / 2;
     let p = .55;
@@ -223,6 +232,102 @@ function sandbox() {
   $('#mStatus').textContent = `沙箱：预计打出 ${out} 颗彩头`;
   setTimeout(updateHud, 1300);
 }
+function snapshotM() {
+  const o = {}; for (const k of Object.keys(M)) if (k !== 'history') o[k] = M[k]; return clone(o);
+}
+function netSend(obj) { if (!net.conn || !net.connected) return false; try { net.conn.send(obj); return true; } catch (e) { return false; } }
+function sendNetState() { if (net.conn && net.connected) netSend({ type: 'state', state: snapshotM() }); }
+function applyNetState(state) {
+  if (!state) return;
+  M = clone(state); M.mode = net.role === 'guest' ? 'lan-guest' : 'lan-host';
+  M.history = []; net.connected = true;
+  draw(); updateHud();
+  if (M.winner !== null && M.winner !== undefined) showMarblesOver();
+}
+function netStatus(t, bad) { const el = $('#mNetStatus'); if (el) { el.textContent = t; if (bad) el.style.color = '#ffb4ab'; } }
+function hostMarble() {
+  const kind = $('#mNetKind').value;
+  if (kind === 'wifi') { wifiHostMarble(); return; }
+  const code = ($('#mRoomCode').value || '').trim() || String(1000 + Math.floor(Math.random() * 9000));
+  if (net.peer) try { net.peer.destroy(); } catch (e) {}
+  net = { role: 'host', peer: new Peer('yigan-marble-' + code, { debug: 0 }), conn: null, code, connected: false };
+  netStatus('正在创建房间 ' + code + ' …');
+  net.peer.on('open', () => netStatus('房间 ' + code + ' 已创建，等待加入'));
+  net.peer.on('error', (e) => netStatus('联机错误：' + (e.type || e.message || '未知'), true));
+  net.peer.on('connection', (conn) => {
+    net.conn = conn; net.connected = true;
+    conn.on('data', (d) => {
+      if (d && d.type === 'request' && M && M.phase === 'aim' && M.current === 1) fire(Number(d.angle), Number(d.power), true);
+      else if (d && d.type === 'getReplay') try { conn.send({ type: 'replay', history: M.history }); } catch (e) {}
+    });
+    conn.on('close', () => { net.connected = false; netStatus('加入者已断开', true); });
+    newGame('lan-host'); netStatus('已连接加入者，房主执 P1'); sendNetState();
+  });
+}
+function joinMarble() {
+  const kind = $('#mNetKind').value;
+  if (kind === 'wifi') { wifiJoinMarble(); return; }
+  const code = ($('#mRoomCode').value || '').trim();
+  if (!code) { netStatus('先输入房间码', true); return; }
+  if (net.peer) try { net.peer.destroy(); } catch (e) {}
+  net = { role: 'guest', peer: new Peer({ debug: 0 }), conn: null, code, connected: false };
+  netStatus('正在连接 ' + code + ' …');
+  net.peer.on('error', (e) => netStatus('联机错误：' + (e.type || e.message || '未知'), true));
+  net.peer.on('open', () => {
+    const conn = net.peer.connect('yigan-marble-' + code, { reliable: true });
+    net.conn = conn;
+    conn.on('open', () => { net.connected = true; netStatus('已连接，等待房主开局'); });
+    conn.on('data', (d) => { if (d && d.type === 'state') applyNetState(d.state); });
+    conn.on('close', () => { net.connected = false; netStatus('房主已断开', true); });
+  });
+}
+const wifiPending = new Map(); let wifiSeq = 0;
+window.__nativeHttpResult = function (id, status, b64) {
+  const p = wifiPending.get(id); if (!p) return; wifiPending.delete(id); clearTimeout(p.timer);
+  let text = ''; try { const bin = atob(b64 || ''); const b = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) b[i] = bin.charCodeAt(i); text = new TextDecoder().decode(b); } catch (e) {}
+  p.resolve({ status, text });
+};
+function wifiPost(body, timeout = 4000) {
+  return new Promise((resolve, reject) => {
+    if (!window.Android || typeof window.Android.httpPost !== 'function') { reject(new Error('WiFi 接口不可用')); return; }
+    const ip = ($('#mWifiIp').value || '').trim(); if (!ip) { reject(new Error('先填房主 IP')); return; }
+    const id = 'mw' + (++wifiSeq) + Date.now().toString(36);
+    const timer = setTimeout(() => { wifiPending.delete(id); reject(new Error('WiFi 超时')); }, timeout);
+    wifiPending.set(id, { resolve, reject, timer });
+    try { window.Android.httpPost(id, 'http://' + ip + ':8767/', 'Content-Type: application/json', JSON.stringify(body)); }
+    catch (e) { clearTimeout(timer); wifiPending.delete(id); reject(e); }
+  });
+}
+function wifiHostMarble() {
+  if (!window.Android || typeof window.Android.lanStart !== 'function') { netStatus('当前环境不支持 WiFi', true); return; }
+  let r = {}; try { r = JSON.parse(window.Android.lanStart(8767)); } catch (e) { r = { ok: false, error: String(e) }; }
+  if (!r.ok) { netStatus('WiFi 开服失败：' + (r.error || '未知'), true); return; }
+  net = { role: 'host', peer: null, conn: null, code: 'WIFI', connected: true };
+  newGame('lan-host'); netStatus('WiFi 房主：' + (r.ip || '本机 IP') + ':8767');
+  wifiHostLoopMarble();
+}
+function wifiHostLoopMarble() {
+  if (!net || net.role !== 'host' || net.code !== 'WIFI') return;
+  let reqs = []; try { reqs = JSON.parse(window.Android.lanPoll ? window.Android.lanPoll() : '[]'); } catch (e) {}
+  for (const req of reqs || []) {
+    let body = {}; try { body = JSON.parse(req.body || '{}'); } catch (e) {}
+    if (body.type === 'state') window.Android.lanReply(req.id, JSON.stringify({ ok: true, state: snapshotM() }));
+    else if (body.type === 'throw' && M && M.phase === 'aim' && M.current === 1) { fire(Number(body.angle), Number(body.power), true); window.Android.lanReply(req.id, JSON.stringify({ ok: true })); }
+    else window.Android.lanReply(req.id, JSON.stringify({ ok: false }));
+  }
+  setTimeout(wifiHostLoopMarble, 120);
+}
+function wifiJoinMarble() {
+  const ip = ($('#mWifiIp').value || '').trim(); if (!ip) { netStatus('先填房主 IP', true); return; }
+  net = { role: 'guest', peer: null, conn: null, code: 'WIFI', connected: true };
+  netStatus('正在通过 WiFi 接收房主状态…'); wifiGuestPollMarble();
+}
+async function wifiGuestPollMarble() {
+  if (!net || net.role !== 'guest' || net.code !== 'WIFI') return;
+  try { const r = await wifiPost({ type: 'state' }, 2500); if (r.text) { const d = JSON.parse(r.text); if (d.state) applyNetState(d.state); } } catch (e) {}
+  if (net && net.role === 'guest' && net.code === 'WIFI') setTimeout(wifiGuestPollMarble, 450);
+}
+
 function openSettings() {
   const ps = Array.isArray(S.aiProfiles) ? S.aiProfiles : [];
   $('#mProfile').innerHTML = ps.map((p) => `<option value="${p.id}">${p.name || p.id}</option>`).join('') || '<option value="">无配置</option>';
@@ -231,6 +336,7 @@ function openSettings() {
   if (S.marblePlayers) $('#mPlayers').value = String(S.marblePlayers);
   if (S.marbleThink) $('#mThink').value = S.marbleThink;
   if (S.difficulty) $('#mDifficulty').value = S.difficulty;
+  if (window.refreshSelectLabels) window.refreshSelectLabels();
   $('#mSettingsModal').classList.add('show');
 }
 function applySettings() { S.marbleMode = $('#mMode').value; S.marblePlayers = parseInt($('#mPlayers').value, 10) || 2; S.difficulty = $('#mDifficulty').value; S.marbleThink = $('#mThink').value; saveSharedSettings(); newGame(S.marbleMode); }
@@ -270,6 +376,10 @@ if (mCueTrack) {
 }
 $('#mProfile').addEventListener('change', () => { const ps=Array.isArray(S.aiProfiles)?S.aiProfiles:[]; const p=ps.find(x=>x.id===$('#mProfile').value); const im=$('#mProfileAvatar'); if(im) im.src=avatarForProfile(p); });
 $('#mFineReset').addEventListener('click', () => { fine = 0; $('#mFineVal').textContent = '0.0°'; draw(); });
+$('#mNet').addEventListener('click', () => $('#mNetModal').classList.add('show'));
+$('#mLobbyNet').addEventListener('click', () => $('#mNetModal').classList.add('show'));
+$('#mHost').addEventListener('click', hostMarble);
+$('#mJoin').addEventListener('click', joinMarble);
 $('#mSandbox').addEventListener('click', sandbox);
 let mFineDrag=null;
 const mKnob=$('#mFineKnob');
