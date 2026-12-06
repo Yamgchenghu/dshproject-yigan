@@ -97,6 +97,22 @@ function startEnd() {
   C.history = C.history || [];
   updateHud();
 }
+function teamAvatar(t) {
+  if (!C || !C.seats || !C.seats[t]) return '';
+  if (C.seats[t].type === 'local') return 'avatars/local.png';
+  if (C.seats[t].type !== 'llm') return '';
+  const p = (S.aiProfiles || []).find((x) => x.id === C.seats[t].aiId);
+  return p ? avatarForProfile(p) : '';
+}
+function teamAvatarText(t) {
+  if (C && C.seats && C.seats[t] && C.seats[t].type === 'llm') {
+    const n = teamName(t).replace(/\s+/g, '');
+    return n.slice(0, 2).toUpperCase();
+  }
+  if (C && C.seats && C.seats[t] && C.seats[t].type === 'human') return '你';
+  if (C && C.seats && C.seats[t] && C.seats[t].type === 'local') return 'AI';
+  return t === 0 ? '红' : '蓝';
+}
 function teamName(t) {
   if (!C) return t === 0 ? '红队' : '蓝队';
   if (C.mode === 'lan-host') return t === 0 ? '你' : (net.guestName || '加入者');
@@ -126,6 +142,15 @@ function updateHud() {
   const live = [0, 0];
   if (C.live !== false) for (const s of C.stones) live[s.team] += housePoints(Math.hypot(s.x - HOUSE.x, s.y - HOUSE.y));
   const tn0 = $('#cTeam0'), tn1 = $('#cTeam1'); if (tn0) tn0.textContent = teamName(0); if (tn1) tn1.textContent = teamName(1);
+  const l0 = $('#cSeatLabel0'), l1 = $('#cSeatLabel1'); if (l0) l0.textContent = teamName(0); if (l1) l1.textContent = teamName(1);
+  for (const t of [0, 1]) {
+    const im = $('#cAvatar' + t), fb = $('#cAvatarFallback' + t);
+    const src = teamAvatar(t);
+    if (im) {
+      if (src) { im.src = src; im.hidden = false; if (fb) fb.hidden = true; }
+      else { im.hidden = true; if (fb) { fb.hidden = false; fb.textContent = teamAvatarText(t); } }
+    }
+  }
   $('#cRedScore').textContent = C.score[0] + live[0];
   $('#cBlueScore').textContent = C.score[1] + live[1];
   $('#cEnd').textContent = `第 ${C.end} / ${C.maxEnds} 局`;
@@ -135,7 +160,7 @@ function updateHud() {
   else if (C.seats && C.seats[C.current]) who = C.seats[C.current].type === 'human' ? '你' : 'AI';
   else who = C.current === 0 ? '你' : 'AI';
   const left = (C.maxStones || 8) - C.throws[C.current];
-  $('#cStatus').textContent = C.winner ? `${C.winner === 0 ? '红队' : '蓝队'}获胜` : `${who}· 拉冰壶松手投出 · 本局还剩 ${left} 壶`;
+  $('#cStatus').textContent = C.winner ? `${teamName(C.winner)}获胜` : `${who}· 拉冰壶松手投出 · 本局还剩 ${left} 壶`;
   const fill = $('#cCueFill'); if (fill) fill.style.height = (power * 100) + '%';
   const stick = $('#cCueStick'); if (stick) stick.style.transform = `translateY(${power * 46}px)`;
   $('#cSpinL').classList.toggle('active', spin < 0);
@@ -243,7 +268,7 @@ function step(dt) {
 
 function throwStone(a = angle + fine, p = power, sp = spin, force = false) {
   if (!C || C.winner || C.phase !== 'aim' || replaying) return;
-  const can = force || humanTurn() || ((C.mode === 'ai' || C.mode === 'llm') && C.current === 1);
+  const can = force || humanTurn() || !!(C.seats && C.seats[C.current] && C.seats[C.current].type !== 'human');
   if (!can) return;
   if (C.mode === 'lan-guest' && !force) {
     if (net.code === 'BT') { btCall({ type: 'throw', angle: a, power: p, spin: sp }, 4000).catch(() => {}); }
@@ -347,7 +372,7 @@ function aiTurn() {
     addCurLog(`${teamName(C.current)} AI：角度 ${(a * 180 / Math.PI).toFixed(1)}° · 力度 ${Math.round(p * 100)}% · ${sandboxText}`);
     angle = a; fine = 0; power = p; spin = sp;
     updateHud(); draw();
-    setTimeout(() => { if (C && C.phase === 'aim' && C.current === 1) throwStone(); }, 500);
+    setTimeout(() => { if (C && C.phase === 'aim' && C.seats && C.seats[C.current] && C.seats[C.current].type !== 'human') throwStone(); }, 500);
   }, 700);
 }
 
@@ -678,6 +703,7 @@ $('#cHotspot').addEventListener('click', startHotspot);
 $('#cJoin').addEventListener('click', joinRoom);
 $('#cSettings').addEventListener('click', openSettings);
 $('#cApply').addEventListener('click', applySettings);
+$('#cSettingsHome').addEventListener('click', () => { location.href = 'index.html'; });
 $('#cReplay').addEventListener('click', openReplay);
 $('#cPlayReplay').addEventListener('click', playReplay);
 $('#cBack').addEventListener('click', () => { $('#cLobby').classList.add('show'); });
