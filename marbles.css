@@ -21,3 +21,6 @@
 @media(max-width:620px){.m-main{padding-right:48px}.m-tools .ghost{height:30px;font-size:10px}.m-status{font-size:10px;max-width:55%}.m-top .ghost{font-size:10px;padding:0 9px}}
 
 #mLobby{background:radial-gradient(circle at 50% 35%,#1d271d,#080c08 70%);z-index:90}
+.profile-pick{display:flex;align-items:center;gap:8px}
+.profile-pick select{flex:1}
+.model-avatar{width:36px;height:36px;border-radius:50%;object-fit:cover;background:rgba(227,193,115,.08);flex:0 0 36px}
