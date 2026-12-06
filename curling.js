@@ -7,9 +7,11 @@ const HOUSE = { x: 500, y: 410 };
 const START = { x: 500, y: 95 };
 const R = 12, HOG = 185, RING = 72;
 const RED = '#d9534f', BLUE = '#4f8fd9';
+let ICE_DEC = 55, CURL_ACC = 14;
 const canvas = $('#cSheet'), ctx = canvas.getContext('2d');
 let C = null, raf = 0, last = 0, power = 0.55, angle = Math.PI / 2, spin = 1;
 let sweeping = false, replaying = false;
+let net = { role: '', peer: null, conn: null, code: '', connected: false };
 const S = (() => { try { return JSON.parse(localStorage.getItem('yigan.settings.v1') || '{}'); } catch (e) { return {}; } })();
 
 function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
@@ -38,13 +40,22 @@ function startEnd() {
   updateHud();
 }
 function teamName(t) { return t === 0 ? '红队' : '蓝队'; }
-function humanTurn() { return C && !C.winner && !replaying && (C.mode === 'pvp' || C.current === 0); }
+function humanTurn() {
+  if (!C || C.winner || replaying) return false;
+  if (C.mode === 'lan-host') return C.current === 0 && net.connected;
+  if (C.mode === 'lan-guest') return C.current === 1 && net.connected;
+  return C.mode === 'pvp' || C.current === 0;
+}
 
 function updateHud() {
   $('#cRedScore').textContent = C.score[0];
   $('#cBlueScore').textContent = C.score[1];
   $('#cEnd').textContent = `第 ${C.end} / ${C.maxEnds} 局`;
-  const who = C.mode === 'pvp' ? teamName(C.current) : (C.current === 0 ? '你' : 'AI');
+  let who;
+  if (C.mode === 'pvp') who = teamName(C.current);
+  else if (C.mode === 'lan-host') who = C.current === 0 ? '你' : '加入者';
+  else if (C.mode === 'lan-guest') who = C.current === 1 ? '你' : '房主';
+  else who = C.current === 0 ? '你' : 'AI';
   const left = 4 - C.throws[C.current];
   $('#cStatus').textContent = C.winner ? `${C.winner === 0 ? '红队' : '蓝队'}获胜` : `${who}投壶 · 本局还剩 ${left} 壶`;
   $('#cThrow').disabled = !!C.winner || !humanTurn() || C.phase !== 'aim';
@@ -97,17 +108,17 @@ function drawStone(s) {
 }
 
 function step(dt) {
-  const dec = (sweeping ? 28 : 55) * dt;
+  const dec = (sweeping ? ICE_DEC * .5 : ICE_DEC) * dt;
   for (const s of C.stones) {
     if (!s.moving) continue;
     const sp = Math.hypot(s.vx, s.vy);
     if (sp > 0) {
       const nx = s.vx / sp, ny = s.vy / sp;
-      s.vx += -ny * s.spin * 14 * dt;
-      s.vy += nx * s.spin * 14 * dt;
+      s.vx += -ny * s.spin * CURL_ACC * dt;
+      s.vy += nx * s.spin * CURL_ACC * dt;
       const ns = Math.max(0, sp - dec);
-      s.vx = nx * ns + (-ny * s.spin * 14 * dt);
-      s.vy = ny * ns + (nx * s.spin * 14 * dt);
+      s.vx = nx * ns + (-ny * s.spin * CURL_ACC * dt);
+      s.vy = ny * ns + (nx * s.spin * CURL_ACC * dt);
       if (ns <= 1) { s.vx = 0; s.vy = 0; s.moving = false; }
     }
     s.x += s.vx * dt; s.y += s.vy * dt;
@@ -130,13 +141,19 @@ function step(dt) {
   C.stones = C.stones.filter((s) => s.x > SHEET.x - R && s.x < SHEET.x + SHEET.w + R && s.y > SHEET.y - R && s.y < SHEET.y + SHEET.h + R);
 }
 
-function throwStone() {
+function throwStone(a = angle, p = power, sp = spin, force = false) {
   if (!C || C.winner || C.phase !== 'aim' || replaying) return;
-  const can = humanTurn() || ((C.mode === 'ai' || C.mode === 'llm') && C.current === 1);
+  const can = force || humanTurn() || ((C.mode === 'ai' || C.mode === 'llm') && C.current === 1);
   if (!can) return;
+  if (C.mode === 'lan-guest' && !force) {
+    if (net.code === 'BT') { btCall({ type: 'throw', angle: a, power: p, spin: sp }, 4000).catch(() => {}); }
+    else netSend({ type: 'request', angle: a, power: p, spin: sp });
+    C.phase = 'waiting'; updateHud(); return;
+  }
   C.phase = 'sliding';
   const before = clone(C.stones);
-  const s = { x: START.x, y: START.y, vx: Math.cos(angle) * (280 + power * 620), vy: Math.sin(angle) * (280 + power * 620), team: C.current, moving: true, spin };
+  angle = a; power = p; spin = sp;
+  const s = { x: START.x, y: START.y, vx: Math.cos(a) * (280 + p * 620), vy: Math.sin(a) * (280 + p * 620), team: C.current, moving: true, spin: sp };
   C.stones.push(s);
   const frames = [];
   const stepDt = 1 / 120;
@@ -163,6 +180,7 @@ function finishThrow(before, frames, thrown) {
   C.current = 1 - C.current;
   C.phase = 'aim';
   updateHud();
+  if (net.role === 'host') sendNetState();
   if (C.mode === 'ai' || C.mode === 'llm') aiTurn();
 }
 
@@ -182,11 +200,12 @@ function scoreEnd() {
   setTimeout(() => {
     if (C.end >= C.maxEnds) {
       C.winner = C.score[0] === C.score[1] ? -1 : (C.score[0] > C.score[1] ? 0 : 1);
-      C.phase = 'over'; updateHud(); draw(); return;
+      C.phase = 'over'; updateHud(); draw(); if (net.role === 'host') sendNetState(); return;
     }
     C.end++;
     C.hammer = 1 - C.hammer;
     startEnd();
+    if (net.role === 'host') sendNetState();
     if (C.mode === 'ai' || C.mode === 'llm') aiTurn();
   }, 1100);
 }
@@ -259,6 +278,12 @@ function applySettings() {
 }
 
 function openReplay() {
+  if (C.history.length === 0 && net.role === 'guest' && net.connected) {
+    if (net.code === 'BT') btCall({ type: 'getReplay' }, 5000).then((r) => { if (r && r.history) { C.history = r.history; openReplay(); } }).catch(() => {});
+    else netSend({ type: 'getReplay' });
+    $('#cStatus').textContent = '正在向房主请求回放…';
+    return;
+  }
   const list = $('#cReplayList');
   list.innerHTML = C.history.map((h, i) => `<div class="c-replay-item"><span>#${i + 1} ${teamName(h.team)}</span><b>${(h.angle * 180 / Math.PI).toFixed(1)}° · ${Math.round(h.power * 100)}%</b></div>`).join('') || '<div class="c-replay-item">还没有投壶记录</div>';
   $('#cReplayModal').classList.add('show');
@@ -281,6 +306,156 @@ async function playReplay() {
   replaying = false; draw(); updateHud();
 }
 
+function snapshotC() {
+  const o = {}; for (const k of Object.keys(C)) if (k !== 'net' && k !== 'history') o[k] = C[k]; return clone(o);
+}
+function sendNetState() {
+  if (net.conn && net.connected) try { net.conn.send({ type: 'state', state: snapshotC() }); } catch (e) {}
+}
+function applyNetState(state) {
+  if (!state) return;
+  C = clone(state); C.mode = net.role === 'guest' ? 'lan-guest' : 'lan-host'; net.connected = true;
+  draw(); updateHud();
+}
+function netSend(obj) {
+  if (!net.conn || !net.connected) return false;
+  try { net.conn.send(obj); return true; } catch (e) { return false; }
+}
+function netStatus(msg, bad) { const el = $('#cNetStatus'); if (el) { el.textContent = msg; el.style.color = bad ? '#ffb4ab' : ''; } }
+function hostRoom() {
+  if ($('#cNetKind') && $('#cNetKind').value === 'bt') { btHostCurl(); return; }
+  const code = ($('#cRoomCode').value || '').trim() || String(Math.floor(1000 + Math.random() * 9000));
+  if (!window.Peer) { netStatus('当前环境不支持 PeerJS', true); return; }
+  if (net.peer) { try { net.peer.destroy(); } catch (e) {} }
+  net = { role: 'host', peer: new Peer('yigan-curl-' + code, { debug: 0 }), conn: null, code, connected: false };
+  netStatus('正在创建房间 ' + code + ' …');
+  net.peer.on('open', () => netStatus('房间 ' + code + ' 已创建，等待加入'));
+  net.peer.on('error', (e) => netStatus('联机错误：' + (e.type || e.message || '未知'), true));
+  net.peer.on('connection', (conn) => {
+    net.conn = conn; net.connected = true;
+    conn.on('data', (d) => {
+      if (d && d.type === 'request' && C && C.phase === 'aim' && C.current === 1) {
+        throwStone(Number(d.angle), Number(d.power), d.spin < 0 ? -1 : 1, true);
+      } else if (d && d.type === 'getReplay') {
+        try { conn.send({ type: 'replay', history: C.history }); } catch (e) {}
+      }
+    });
+    conn.on('close', () => { net.connected = false; netStatus('加入者已断开', true); });
+    newGame('lan-host');
+    netStatus('已连接加入者，房主执红队');
+    sendNetState();
+  });
+}
+function joinRoom() {
+  if ($('#cNetKind') && $('#cNetKind').value === 'bt') { btJoinCurl(); return; }
+  const code = ($('#cRoomCode').value || '').trim();
+  if (!code) { netStatus('先输入房间码', true); return; }
+  if (!window.Peer) { netStatus('当前环境不支持 PeerJS', true); return; }
+  if (net.peer) { try { net.peer.destroy(); } catch (e) {} }
+  net = { role: 'guest', peer: new Peer({ debug: 0 }), conn: null, code, connected: false };
+  netStatus('正在连接 ' + code + ' …');
+  net.peer.on('error', (e) => netStatus('联机错误：' + (e.type || e.message || '未知'), true));
+  net.peer.on('open', () => {
+    const conn = net.peer.connect('yigan-curl-' + code, { reliable: true });
+    net.conn = conn;
+    conn.on('open', () => { net.connected = true; netStatus('已连接，等待房主开局'); });
+    conn.on('data', (d) => {
+      if (d && d.type === 'state') applyNetState(d.state);
+      else if (d && d.type === 'replay') { C.history = d.history || []; openReplay(); }
+    });
+    conn.on('close', () => { net.connected = false; netStatus('房主已断开', true); });
+  });
+}
+
+const btPending = new Map(); let btSeq = 0;
+window.__nativeBtResult = function (id, body) {
+  const p = btPending.get(id); if (!p) return; btPending.delete(id); clearTimeout(p.timer);
+  try { p.resolve(JSON.parse(body || '{}')); } catch (e) { p.reject(e); }
+};
+function btCall(body, timeout = 4000) {
+  return new Promise((resolve, reject) => {
+    if (!window.Android || typeof window.Android.btRequest !== 'function') { reject(new Error('蓝牙不可用')); return; }
+    const id = 'cbt' + (++btSeq) + Date.now().toString(36);
+    const timer = setTimeout(() => { btPending.delete(id); reject(new Error('蓝牙超时')); }, timeout);
+    btPending.set(id, { resolve, reject, timer });
+    try { window.Android.btRequest(id, JSON.stringify(body)); } catch (e) { clearTimeout(timer); btPending.delete(id); reject(e); }
+  });
+}
+function btPollNative() {
+  try { return JSON.parse(window.Android && window.Android.btPoll ? window.Android.btPoll() : '[]').map((x) => typeof x === 'string' ? JSON.parse(x) : x).filter(Boolean); }
+  catch (e) { return []; }
+}
+function btReplyNative(id, body) { try { window.Android.btReply(id, JSON.stringify(body)); } catch (e) {} }
+function loadBtDevices() {
+  const sel = $('#cBtDevice'); if (!sel) return;
+  let list = [];
+  try { list = JSON.parse(window.Android && window.Android.btBonded ? window.Android.btBonded() : '[]'); } catch (e) {}
+  sel.innerHTML = list.map((d) => `<option value="${d.address || d[1] || ''}">${d.name || d[0] || d.address || '设备'}</option>`).join('') || '<option value="">没有已配对设备</option>';
+}
+function btHostCurl() {
+  if (!window.Android || typeof window.Android.btHostStart !== 'function') { netStatus('当前环境不支持蓝牙', true); return; }
+  let r = {}; try { r = JSON.parse(window.Android.btHostStart()); } catch (e) { r = { ok: false, error: String(e) }; }
+  if (!r.ok) { netStatus('蓝牙开房失败：' + (r.error || '未知'), true); return; }
+  net = { role: 'host', peer: null, conn: null, code: 'BT', connected: true };
+  window.__curlNet = net;
+  newGame('lan-host');
+  netStatus('蓝牙房主已开启，等待加入者');
+  btHostLoop();
+}
+function btHostLoop() {
+  if (!net || net.role !== 'host' || net.code !== 'BT') return;
+  const reqs = btPollNative();
+  for (const req of reqs) {
+    if (req.body && req.body.type === 'state') btReplyNative(req.id, { ok: true, state: snapshotC() });
+    else if (req.body && req.body.type === 'getReplay') btReplyNative(req.id, { ok: true, history: C.history });
+    else if (req.body && req.body.type === 'throw') {
+      if (C && C.phase === 'aim' && C.current === 1) {
+        throwStone(Number(req.body.angle), Number(req.body.power), req.body.spin < 0 ? -1 : 1, true);
+        btReplyNative(req.id, { ok: true });
+      } else btReplyNative(req.id, { ok: false, error: '还没轮到加入者' });
+    } else btReplyNative(req.id, { ok: false });
+  }
+  setTimeout(btHostLoop, 120);
+}
+function btJoinCurl() {
+  const address = $('#cBtDevice') && $('#cBtDevice').value;
+  if (!address) { netStatus('先选择已配对的手机', true); return; }
+  if (!window.Android || typeof window.Android.btConnect !== 'function') { netStatus('当前环境不支持蓝牙', true); return; }
+  let r = {}; try { r = JSON.parse(window.Android.btConnect(address)); } catch (e) { r = { ok: false, error: String(e) }; }
+  if (!r.ok) { netStatus('蓝牙连接失败：' + (r.error || '未知'), true); return; }
+  net = { role: 'guest', peer: null, conn: null, code: 'BT', connected: true };
+  window.__curlNet = net;
+  netStatus('正在通过蓝牙接收房主状态…');
+  btGuestPoll();
+}
+async function btGuestPoll() {
+  if (!net || net.role !== 'guest' || net.code !== 'BT') return;
+  try {
+    const r = await btCall({ type: 'state' }, 2500);
+    if (r && r.state) applyNetState(r.state);
+  } catch (e) {}
+  if (net && net.role === 'guest' && net.code === 'BT') setTimeout(btGuestPoll, 450);
+}
+function shellLine(text, bad) {
+  const el = $('#cShellLog'); if (!el) return;
+  const d = document.createElement('div'); d.textContent = text; if (bad) d.style.color = '#ffb4ab'; el.appendChild(d); el.scrollTop = el.scrollHeight;
+}
+function openShell() { $('#cShellModal').classList.add('show'); setTimeout(() => $('#cShellCmd').focus(), 50); }
+function runShell() {
+  const el = $('#cShellCmd'); if (!el) return;
+  const raw = el.value.trim(); el.value = ''; if (!raw) return;
+  shellLine('> ' + raw);
+  const a = raw.replace(/^#root\s+/, '').split(/\s+/), cmd = (a[0] || '').toLowerCase();
+  if (cmd === 'help') shellLine('help | state | set ice <10-200> | set curl <0-40> | throw <角度> <力度> | win <0|1> | reset');
+  else if (cmd === 'state') shellLine(JSON.stringify({ end: C.end, current: C.current, score: C.score, throws: C.throws, stones: C.stones.length, mode: C.mode }));
+  else if (cmd === 'set' && a[1] === 'ice') { ICE_DEC = clamp(Number(a[2]) || 55, 10, 200); shellLine('ice deceleration = ' + ICE_DEC); }
+  else if (cmd === 'set' && a[1] === 'curl') { CURL_ACC = clamp(Number(a[2]) || 14, 0, 40); shellLine('curl = ' + CURL_ACC); }
+  else if (cmd === 'throw') { angle = clamp((Number(a[1]) || 90) * Math.PI / 180, .35, Math.PI - .35); power = clamp(Number(a[2]) || 55, 1, 100) / 100; throwStone(); shellLine('throw'); }
+  else if (cmd === 'win') { const t = Number(a[1]); if (t === 0 || t === 1) { C.winner = t; C.phase = 'over'; updateHud(); draw(); shellLine('winner ' + t); } }
+  else if (cmd === 'reset') { newGame(C.mode === 'lan-guest' ? 'ai' : C.mode); shellLine('reset'); }
+  else shellLine('未知命令：' + cmd, true);
+}
+
 // input
 canvas.addEventListener('pointerdown', (e) => {
   if (!humanTurn() || C.phase !== 'aim') return;
@@ -300,10 +475,16 @@ stoneBtn.addEventListener('pointerdown', (e) => { stoneBtn.setPointerCapture(e.p
 stoneBtn.addEventListener('pointermove', (e) => { if (stoneBtn.hasPointerCapture(e.pointerId)) setPowerFromEvent(e); });
 $('#cSpinL').addEventListener('click', () => { spin = -1; C.spin = spin; updateHud(); });
 $('#cSpinR').addEventListener('click', () => { spin = 1; C.spin = spin; updateHud(); });
-$('#cThrow').addEventListener('click', throwStone);
+$('#cThrow').addEventListener('click', () => throwStone());
 $('#cSandbox').addEventListener('click', sandbox);
 $('#cSweep').addEventListener('pointerdown', () => { sweeping = true; $('#cSweep').textContent = '扫冰中'; });
 ['pointerup', 'pointercancel', 'pointerleave'].forEach((ev) => $('#cSweep').addEventListener(ev, () => { sweeping = false; $('#cSweep').textContent = '按住扫冰'; }));
+$('#cNet').addEventListener('click', () => { loadBtDevices(); $('#cNetModal').classList.add('show'); });
+$('#cShellBtn').addEventListener('click', openShell);
+$('#cShellRun').addEventListener('click', runShell);
+$('#cShellCmd').addEventListener('keydown', (e) => { if (e.key === 'Enter') runShell(); });
+$('#cHost').addEventListener('click', hostRoom);
+$('#cJoin').addEventListener('click', joinRoom);
 $('#cSettings').addEventListener('click', openSettings);
 $('#cApply').addEventListener('click', applySettings);
 $('#cReplay').addEventListener('click', openReplay);
