@@ -238,6 +238,9 @@ pstone.addEventListener('pointermove', (e) => { if (pstone.hasPointerCapture(e.p
 pstone.addEventListener('pointerup', (e) => { if (pstone.hasPointerCapture(e.pointerId)) { setPower(e); if (M && M.phase === 'aim' && humanTurn()) fire(); } });
 $('#mProfile').addEventListener('change', () => { const ps=Array.isArray(S.aiProfiles)?S.aiProfiles:[]; const p=ps.find(x=>x.id===$('#mProfile').value); const im=$('#mProfileAvatar'); if(im) im.src=avatarForProfile(p); });
 $('#mSandbox').addEventListener('click', sandbox);
+let mFineDrag=null;
+const mKnob=$('#mFineKnob');
+if(mKnob){mKnob.addEventListener('pointerdown',(e)=>{mFineDrag={id:e.pointerId,y:e.clientY,f:fine};try{mKnob.setPointerCapture(e.pointerId)}catch(err){};e.preventDefault();});mKnob.addEventListener('pointermove',(e)=>{if(!mFineDrag||e.pointerId!==mFineDrag.id)return;fine=clamp(mFineDrag.f+(e.clientY-mFineDrag.y)*0.0008,-.08,.08);$('#mFineVal').textContent=(fine*180/Math.PI).toFixed(1)+'°';mKnob.style.transform='rotate('+(fine*180/Math.PI*1.5)+'deg)';draw();});mKnob.addEventListener('pointerup',()=>{mFineDrag=null});}
 $('#mFineL').addEventListener('click', () => { fine = clamp(fine - .001745, -.08, .08); $('#mFineVal').textContent = (fine * 180 / Math.PI).toFixed(1) + '°'; draw(); });
 $('#mFineR').addEventListener('click', () => { fine = clamp(fine + .001745, -.08, .08); $('#mFineVal').textContent = (fine * 180 / Math.PI).toFixed(1) + '°'; draw(); });
 $('#mSettings').addEventListener('click', openSettings);
