@@ -2,9 +2,9 @@
 'use strict';
 const $ = (s) => document.querySelector(s);
 const W = 1000, H = 550;
-const SHEET = { x: 45, y: 110, w: 910, h: 330 };
+const SHEET = { x: 45, y: 60, w: 910, h: 429 };
 const HOUSE = { x: 850, y: 275 };
-const START = { x: 95, y: 275 };
+const START = { x: 130, y: 275 };
 const R = 11, HOG = 430, RING = 62;
 const RED = '#d9534f', BLUE = '#4f8fd9';
 let ICE_DEC = 100, CURL_ACC = 12;
@@ -20,10 +20,26 @@ function sleep(ms) { return new Promise((r) => setTimeout(r, ms)); }
 
 const MODEL_AVATARS = {deepseek:'avatars/deepseek.png',openai:'avatars/gpt.png',claude:'avatars/claude.png',gemini:'avatars/gemini.png',zhipu:'avatars/glm.png',qwen:'avatars/qwen.png',moonshot:'avatars/kimi.png'};
 function avatarForProfile(p){ if(!p) return ''; const k=String(p.provider||'').toLowerCase(); if(MODEL_AVATARS[k]) return MODEL_AVATARS[k]; const t=(String(p.model||'')+' '+String(p.name||'')).toLowerCase(); for(const [x,v] of Object.entries(MODEL_AVATARS)){ if(t.includes(x)||(x==='openai'&&t.includes('gpt'))||(x==='zhipu'&&t.includes('glm'))||(x==='moonshot'&&t.includes('kimi'))) return v; } if(t.includes('grok')) return 'avatars/grok.png'; return ''; }
+function curlingSeatValue(v) {
+  const s = String(v || '');
+  if (s.startsWith('llm:')) return { type: 'llm', aiId: s.slice(4) };
+  return { type: s || 'human' };
+}
+function renderCurlingSeats() {
+  const profiles = Array.isArray(S.aiProfiles) ? S.aiProfiles : [];
+  for (const id of ['cSeat0', 'cSeat1']) {
+    const el = $('#' + id); if (!el) continue;
+    const old = el.value;
+    el.innerHTML = '<option value="human">玩家</option><option value="local">本地算法</option>' +
+      profiles.map((p) => `<option value="llm:${esc(p.id)}">LLM · ${esc(p.name || p.id)}</option>`).join('');
+    if ([...el.options].some((o) => o.value === old)) el.value = old;
+    else el.value = id === 'cSeat1' ? 'local' : 'human';
+  }
+}
 function readCurlingSeats() {
   return [
-    { type: ($('#cSeat0') && $('#cSeat0').value) || 'human' },
-    { type: ($('#cSeat1') && $('#cSeat1').value) || 'local' },
+    curlingSeatValue($('#cSeat0') && $('#cSeat0').value),
+    curlingSeatValue($('#cSeat1') && $('#cSeat1').value),
   ];
 }
 function newGame(mode, seats) {
@@ -79,7 +95,7 @@ function updateHud() {
 
 function drawRod() {
   const a = angle + fine, cx = START.x, cy = START.y;
-  const len = 55 + power * 120;
+  const len = 30 + power * 60;
   const x1 = cx - Math.cos(a) * (R + 10), y1 = cy - Math.sin(a) * (R + 10);
   const x2 = cx - Math.cos(a) * (R + 10 + len), y2 = cy - Math.sin(a) * (R + 10 + len);
   ctx.save(); ctx.lineCap = 'round'; ctx.strokeStyle = '#2a2418'; ctx.lineWidth = 9;
@@ -276,7 +292,9 @@ function aiTurn() {
 async function askLLM() {
   try {
     const profiles = Array.isArray(S.aiProfiles) ? S.aiProfiles : [];
-    const profile = profiles.find((x) => x.id === ($('#cProfile') && $('#cProfile').value)) || profiles[0];
+    const seat = C.seats && C.seats[C.current];
+    const wanted = seat && seat.type === 'llm' && seat.aiId;
+    const profile = profiles.find((x) => x.id === wanted) || profiles.find((x) => x.id === ($('#cProfile') && $('#cProfile').value)) || profiles[0];
     if (!profile || !profile.baseUrl || !profile.model || !profile.apiKey) return null;
     const base = profile.baseUrl.replace(/\/$/, '');
     const body = { model: profile.model, messages: [{ role: 'system', content: '你是冰壶算法。只返回 JSON：{"angle":角度,"power":0到1,"spin":-1或1}。' }, { role: 'user', content: JSON.stringify({ house: [HOUSE.x, HOUSE.y], start: [START.x, START.y], stones: C.stones.map((s) => [s.team, Math.round(s.x), Math.round(s.y)]), end: C.end, score: C.score }) }], temperature: .3, max_tokens: 120 };
@@ -595,6 +613,9 @@ $('#cPlayReplay').addEventListener('click', playReplay);
 $('#cBack').addEventListener('click', () => { $('#cLobby').classList.add('show'); });
 $('#cLobbyBack').addEventListener('click', () => { location.href = 'index.html'; });
 $('#cStart').addEventListener('click', () => { $('#cLobby').classList.remove('show'); newGame($('#cMode').value || 'ai', readCurlingSeats()); });
+let cFineDrag=null;
+const cKnob=$('#cFineKnob');
+if(cKnob){cKnob.addEventListener('pointerdown',(e)=>{cFineDrag={id:e.pointerId,y:e.clientY,f:fine};try{cKnob.setPointerCapture(e.pointerId)}catch(err){};e.preventDefault();});cKnob.addEventListener('pointermove',(e)=>{if(!cFineDrag||e.pointerId!==cFineDrag.id)return;fine=clamp(cFineDrag.f+(e.clientY-cFineDrag.y)*0.0008,-.08,.08);$('#cFineVal').textContent=(fine*180/Math.PI).toFixed(1)+'°';cKnob.style.transform='rotate('+(fine*180/Math.PI*1.5)+'deg)';draw();});cKnob.addEventListener('pointerup',()=>{cFineDrag=null});}
 $('#cFineL').addEventListener('click', () => { fine = clamp(fine - 0.001745, -0.08, 0.08); $('#cFineVal').textContent = (fine * 180 / Math.PI).toFixed(1) + '°'; draw(); });
 $('#cFineR').addEventListener('click', () => { fine = clamp(fine + 0.001745, -0.08, 0.08); $('#cFineVal').textContent = (fine * 180 / Math.PI).toFixed(1) + '°'; draw(); });
 $('#cLobbySettings').addEventListener('click', openSettings);
