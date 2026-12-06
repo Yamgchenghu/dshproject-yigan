@@ -59,6 +59,7 @@ function renderCurlingSeats() {
     else el.value = id === 'cSeat1' ? 'local' : 'human';
   }
   syncCurlingSeatControls();
+  if (window.refreshSelectLabels) window.refreshSelectLabels();
 }
 const CURLING_MODES = { double8: { stones: 8, perTurn: 2 }, single8: { stones: 8, perTurn: 1 }, double32: { stones: 32, perTurn: 2 }, single32: { stones: 32, perTurn: 1 }, single64: { stones: 64, perTurn: 1 } };
 function curlingModeCfg() { const k = ($('#cSubMode') && $('#cSubMode').value) || S.curlingSubMode || 'double8'; return CURLING_MODES[k] || CURLING_MODES.double8; }
@@ -426,6 +427,7 @@ function openSettings() {
   if (S.curlingSubMode && $('#cSubMode')) $('#cSubMode').value = S.curlingSubMode;
   const _ps=Array.isArray(S.aiProfiles)?S.aiProfiles:[]; const _p=_ps[0]; const _av=$('#cProfileAvatar'); if(_av) _av.src=avatarForProfile(_p);
   if (S.difficulty) $('#cDifficulty').value = S.difficulty;
+  if (window.refreshSelectLabels) window.refreshSelectLabels();
   $('#cSettingsModal').classList.add('show');
 }
 
