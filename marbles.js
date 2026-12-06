@@ -7,6 +7,7 @@ const CIRCLE = { x: 500, y: 275, r: 85 };
 const START = { x: 500, y: 505 };
 const R = 9;
 const canvas = $('#mField'), ctx = canvas.getContext('2d');
+let view = { scale: 1, ox: 0, oy: 0, dpr: 1 };
 let M = null, power = .55, angle = -Math.PI / 2, fine = 0, replaying = false, last = 0;
 const S = (() => { try { return JSON.parse(localStorage.getItem('yigan.settings.v1') || '{}'); } catch (e) { return {}; } })();
 const TEAM = ['#e05a5a', '#5a9ae0', '#e0b45a', '#8fd08f'];
@@ -228,7 +229,7 @@ async function playReplay() {
 canvas.addEventListener('pointerdown', (e) => {
   if (!humanTurn() || M.phase !== 'aim') return;
   const r = canvas.getBoundingClientRect();
-  const x = (e.clientX - r.left) / r.width * W, y = (e.clientY - r.top) / r.height * H;
+  const x = (e.clientX - r.left - view.ox) / view.scale, y = (e.clientY - r.top - view.oy) / view.scale;
   angle = Math.atan2(y - M.shooter.y, x - M.shooter.x); fine = 0; draw();
 });
 const pstone = $('#mPowerStone');
@@ -253,6 +254,19 @@ $('#mStart').addEventListener('click', () => { $('#mLobby').classList.remove('sh
 $('#mLobbySettings').addEventListener('click', openSettings);
 $('#mLobbyReplay').addEventListener('click', openReplay);
 document.querySelectorAll('[data-mclose]').forEach((b) => b.addEventListener('click', () => $('#' + b.dataset.mclose).classList.remove('show')));
-window.addEventListener('resize', () => { draw(); });
+function resize() {
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const r = canvas.getBoundingClientRect();
+  canvas.width = Math.max(1, Math.round(r.width * dpr));
+  canvas.height = Math.max(1, Math.round(r.height * dpr));
+  const scale = Math.min(canvas.width / W, canvas.height / H);
+  const ox = (canvas.width - W * scale) / 2;
+  const oy = (canvas.height - H * scale) / 2;
+  view = { scale: scale / dpr, ox: ox / dpr, oy: oy / dpr, dpr };
+  ctx.setTransform(scale, 0, 0, scale, ox, oy);
+  draw();
+}
+window.addEventListener('resize', resize);
+resize();
 newGame('ai'); draw();
 })();
