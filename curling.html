@@ -52,7 +52,7 @@
     <div class="settings-scroll">
       <div class="field-row"><label class="field"><span>对局</span><select id="cMode"><option value="ai">单人 + 本地算法</option><option value="llm">单人 + LLM</option><option value="pvp">双人同机</option></select></label>
       <label class="field"><span>难度</span><select id="cDifficulty"><option value="easy">休闲</option><option value="normal">标准</option><option value="master">大师</option></select></label></div>
-      <div class="field-row"><label class="field"><span>LLM 配置</span><select id="cProfile"></select></label></div>
+      <div class="field-row"><label class="field"><span>LLM 配置</span><span class="profile-pick"><select id="cProfile"></select><img class="model-avatar" id="cProfileAvatar" alt=""></span></label></div>
       <p class="fineprint">4 局，每队 8 壶，2 壶一轮。共享台球设置中的模型 API；没有 Key 时使用本地算法。</p>
     </div>
     <div class="modal-actions"><button class="ghost" data-cclose="cSettingsModal">关闭</button><button class="primary" id="cApply">应用并重开</button></div>
