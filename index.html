@@ -121,43 +121,6 @@
     <h1>一杆清台</h1>
     <p class="sub">真实碰撞物理 · 完整规则 · 本地 AI 与大模型对手</p>
 
-    <div class="welcome-actions welcome-main-actions">
-      <button class="primary" id="startGame">开始对局</button>
-      <button class="ghost" id="welcomeBack">返回</button>
-      <button class="ghost" id="welcomeMore">其他选单</button>
-    </div>
-    <div class="fineprint">API Key 只保存在本机 WebView，不会上传到第三方服务器。</div>
-  </div>
-</div>
-
-<!-- 菜单 -->
-<div class="overlay" id="menuModal">
-  <div class="modal small">
-    <div class="modal-head"><h2>暂停</h2><button class="x" data-close="menuModal">✕</button></div>
-    <div class="menu-list">
-      <button id="resumeBtn"><span>▶</span><b>继续对局</b><small>回到球桌</small></button>
-      <button id="menuNew"><span>↻</span><b>重新开局</b><small>当前比分将清空</small></button>
-      <button id="menuSettings"><span>⚙</span><b>设置</b><small>模式、对手与 API</small></button>
-      <button id="menuRules"><span>?</span><b>玩法说明</b><small>八球与斯诺克规则</small></button>
-      <button id="menuLan"><span>⇄</span><b>多人联机</b><small>选择联机协议</small></button>
-      <button id="menuReplay" hidden><span>▶</span><b>回放</b><small>最近的对局</small></button>
-      <button id="menuTerm" hidden><span>$</span><b>开发者终端</b><small>$shell · #root</small></button>
-      <button id="menuExit"><span>⏻</span><b>退出游戏</b><small>关闭 App</small></button>
-    </div>
-  </div>
-</div>
-
-<div class="overlay" id="seatTypeModal">
-  <div class="modal protocol-modal seat-type-modal">
-    <div class="modal-head"><div><div class="eyebrow">SEAT</div><h2 id="seatTypeTitle">选择 P1</h2></div><button class="x" data-close="seatTypeModal">✕</button></div>
-    <div class="seat-type-list" id="seatTypeList"></div>
-  </div>
-</div>
-
-<div class="overlay" id="billiardMoreModal">
-  <div class="modal protocol-modal more-modal">
-    <div class="modal-head"><div><div class="eyebrow">MORE</div><h2>其他选单</h2></div><button class="x" data-close="billiardMoreModal">✕</button></div>
-    <div class="settings-scroll">
     <div class="welcome-block">
       <label>玩法</label>
       <div class="segment mode-seg">
@@ -196,6 +159,43 @@
     </div>
 
 
+    <div class="welcome-actions welcome-main-actions">
+      <button class="primary" id="startGame">开始对局</button>
+      <button class="ghost" id="welcomeBack">返回</button>
+      <button class="ghost" id="welcomeMore">其他选单</button>
+    </div>
+    <div class="fineprint">API Key 只保存在本机 WebView，不会上传到第三方服务器。</div>
+  </div>
+</div>
+
+<!-- 菜单 -->
+<div class="overlay" id="menuModal">
+  <div class="modal small">
+    <div class="modal-head"><h2>暂停</h2><button class="x" data-close="menuModal">✕</button></div>
+    <div class="menu-list">
+      <button id="resumeBtn"><span>▶</span><b>继续对局</b><small>回到球桌</small></button>
+      <button id="menuNew"><span>↻</span><b>重新开局</b><small>当前比分将清空</small></button>
+      <button id="menuSettings"><span>⚙</span><b>设置</b><small>模式、对手与 API</small></button>
+      <button id="menuRules"><span>?</span><b>玩法说明</b><small>八球与斯诺克规则</small></button>
+      <button id="menuLan"><span>⇄</span><b>多人联机</b><small>选择联机协议</small></button>
+      <button id="menuReplay" hidden><span>▶</span><b>回放</b><small>最近的对局</small></button>
+      <button id="menuTerm" hidden><span>$</span><b>开发者终端</b><small>$shell · #root</small></button>
+      <button id="menuExit"><span>⏻</span><b>退出游戏</b><small>关闭 App</small></button>
+    </div>
+  </div>
+</div>
+
+<div class="overlay" id="seatTypeModal">
+  <div class="modal protocol-modal seat-type-modal">
+    <div class="modal-head"><div><div class="eyebrow">SEAT</div><h2 id="seatTypeTitle">选择 P1</h2></div><button class="x" data-close="seatTypeModal">✕</button></div>
+    <div class="seat-type-list" id="seatTypeList"></div>
+  </div>
+</div>
+
+<div class="overlay" id="billiardMoreModal">
+  <div class="modal protocol-modal more-modal">
+    <div class="modal-head"><div><div class="eyebrow">MORE</div><h2>其他选单</h2></div><button class="x" data-close="billiardMoreModal">✕</button></div>
+    <div class="settings-scroll">
       <div class="more-actions">
         <button class="ghost" id="welcomeLan">多人联机</button>
         <button class="ghost" id="welcomeReplay">回放</button>
