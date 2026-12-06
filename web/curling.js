@@ -2,15 +2,15 @@
 'use strict';
 const $ = (s) => document.querySelector(s);
 const W = 1000, H = 550;
-const SHEET = { x: 80, y: 60, w: 840, h: 440 };
-const HOUSE = { x: 500, y: 410 };
-const START = { x: 500, y: 95 };
-const R = 12, HOG = 185, RING = 72;
+const SHEET = { x: 45, y: 165, w: 910, h: 220 };
+const HOUSE = { x: 850, y: 275 };
+const START = { x: 95, y: 275 };
+const R = 11, HOG = 430, RING = 62;
 const RED = '#d9534f', BLUE = '#4f8fd9';
-let ICE_DEC = 55, CURL_ACC = 14;
+let ICE_DEC = 100, CURL_ACC = 12;
 const canvas = $('#cSheet'), ctx = canvas.getContext('2d');
-let C = null, raf = 0, last = 0, power = 0.55, angle = Math.PI / 2, spin = 1;
-let sweeping = false, replaying = false;
+let C = null, raf = 0, last = 0, power = 0.55, angle = 0, spin = 1;
+let replaying = false;
 let net = { role: '', peer: null, conn: null, code: '', connected: false };
 const S = (() => { try { return JSON.parse(localStorage.getItem('yigan.settings.v1') || '{}'); } catch (e) { return {}; } })();
 
@@ -22,7 +22,7 @@ function newGame(mode) {
   const m = mode || ($('#cMode') ? $('#cMode').value : 'ai');
   C = {
     mode: m, end: 1, maxEnds: 4, score: [0, 0], stones: [], current: 0,
-    throws: [0, 0], hammer: 1, phase: 'aim', angle: Math.PI / 2, power: 0.55, spin: 1,
+    throws: [0, 0], hammer: 1, phase: 'aim', angle: 0, power: 0.55, spin: 1,
     history: [], winner: null, sweep: false, lastResult: '',
   };
   startEnd();
@@ -57,8 +57,7 @@ function updateHud() {
   else if (C.mode === 'lan-guest') who = C.current === 1 ? '你' : '房主';
   else who = C.current === 0 ? '你' : 'AI';
   const left = 4 - C.throws[C.current];
-  $('#cStatus').textContent = C.winner ? `${C.winner === 0 ? '红队' : '蓝队'}获胜` : `${who}投壶 · 本局还剩 ${left} 壶`;
-  $('#cThrow').disabled = !!C.winner || !humanTurn() || C.phase !== 'aim';
+  $('#cStatus').textContent = C.winner ? `${C.winner === 0 ? '红队' : '蓝队'}获胜` : `${who}· 拉冰壶松手投出 · 本局还剩 ${left} 壶`;
   $('#cPowerStone').style.bottom = (power * 100) + '%';
   $('#cPowerFill').style.height = (power * 100) + '%';
   $('#cSpinL').classList.toggle('active', spin < 0);
@@ -73,13 +72,18 @@ function draw() {
   ctx.fillStyle = g; ctx.fillRect(SHEET.x, SHEET.y, SHEET.w, SHEET.h);
   ctx.strokeStyle = 'rgba(30,70,90,.55)'; ctx.lineWidth = 2;
   ctx.strokeRect(SHEET.x, SHEET.y, SHEET.w, SHEET.h);
+  // hack / back line
+  ctx.fillStyle = 'rgba(30,70,90,.55)';
+  ctx.fillRect(START.x - 8, START.y - 16, 8, 32);
+  ctx.fillStyle = 'rgba(30,70,90,.35)';
+  ctx.fillRect(SHEET.x, SHEET.y, 3, SHEET.h);
   // hog line + center line
   ctx.strokeStyle = 'rgba(30,70,90,.4)'; ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.moveTo(SHEET.x, HOG); ctx.lineTo(SHEET.x + SHEET.w, HOG); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(HOG, SHEET.y); ctx.lineTo(HOG, SHEET.y + SHEET.h); ctx.stroke();
   ctx.setLineDash([5, 7]); ctx.strokeStyle = 'rgba(30,70,90,.25)';
-  ctx.beginPath(); ctx.moveTo(HOUSE.x, SHEET.y); ctx.lineTo(HOUSE.x, SHEET.y + SHEET.h); ctx.stroke(); ctx.setLineDash([]);
+  ctx.beginPath(); ctx.moveTo(SHEET.x, HOUSE.y); ctx.lineTo(SHEET.x + SHEET.w, HOUSE.y); ctx.stroke(); ctx.setLineDash([]);
   // house
-  const rings = [72, 54, 36, 18];
+  const rings = [62, 46, 30, 15];
   rings.forEach((r, i) => {
     ctx.beginPath(); ctx.arc(HOUSE.x, HOUSE.y, r, 0, Math.PI * 2);
     ctx.fillStyle = i % 2 ? '#f2f7fa' : '#e04a4a'; ctx.fill();
@@ -108,7 +112,7 @@ function drawStone(s) {
 }
 
 function step(dt) {
-  const dec = (sweeping ? ICE_DEC * .5 : ICE_DEC) * dt;
+  const dec = ICE_DEC * dt;
   for (const s of C.stones) {
     if (!s.moving) continue;
     const sp = Math.hypot(s.vx, s.vy);
@@ -153,7 +157,7 @@ function throwStone(a = angle, p = power, sp = spin, force = false) {
   C.phase = 'sliding';
   const before = clone(C.stones);
   angle = a; power = p; spin = sp;
-  const s = { x: START.x, y: START.y, vx: Math.cos(a) * (280 + p * 620), vy: Math.sin(a) * (280 + p * 620), team: C.current, moving: true, spin: sp };
+  const s = { x: START.x, y: START.y, vx: Math.cos(a) * (180 + p * 320), vy: Math.sin(a) * (180 + p * 320), team: C.current, moving: true, spin: sp };
   C.stones.push(s);
   const frames = [];
   const stepDt = 1 / 120;
@@ -170,7 +174,7 @@ function throwStone(a = angle, p = power, sp = spin, force = false) {
 
 function finishThrow(before, frames, thrown) {
   // hog line foul: thrown stone must pass hog line
-  if (thrown && thrown.y < HOG && C.stones.includes(thrown)) {
+  if (thrown && thrown.x < HOG && C.stones.includes(thrown)) {
     C.stones = C.stones.filter((s) => s !== thrown);
     C.lastResult = '未过前置线，壶移除';
   } else C.lastResult = '';
@@ -214,7 +218,7 @@ function aiTurn() {
   if (!C || C.winner || C.phase !== 'aim' || C.current !== 1) return;
   setTimeout(async () => {
     if (!C || C.winner || C.phase !== 'aim' || C.current !== 1) return;
-    let a = Math.PI / 2, p = 0.62, sp = 1;
+    let a = 0, p = 0.62, sp = 1;
     const target = C.stones.filter((s) => s.team === 0 && Math.hypot(s.x - HOUSE.x, s.y - HOUSE.y) < RING)[0];
     if (C.mode === 'llm') {
       const r = await askLLM();
@@ -225,7 +229,8 @@ function aiTurn() {
       const diff = S.difficulty || 'normal';
       const err = diff === 'easy' ? .055 : diff === 'master' ? .012 : .028;
       a += (Math.random() * 2 - 1) * err;
-      p = clamp(.55 + Math.random() * .25, .45, .9);
+      const dist = Math.hypot(tx - START.x, ty - START.y);
+      p = clamp(((Math.sqrt(2 * ICE_DEC * Math.max(40, dist)) - 180) / 320) + .03, .35, 1);
       sp = Math.random() < .5 ? -1 : 1;
     }
     angle = a; power = p; spin = sp;
@@ -253,7 +258,7 @@ async function askLLM() {
 function sandbox() {
   if (!C || C.winner || C.phase !== 'aim' || !humanTurn()) return;
   const save = clone(C.stones);
-  const s = { x: START.x, y: START.y, vx: Math.cos(angle) * (280 + power * 620), vy: Math.sin(angle) * (280 + power * 620), team: C.current, moving: true, spin };
+  const s = { x: START.x, y: START.y, vx: Math.cos(angle) * (180 + power * 320), vy: Math.sin(angle) * (180 + power * 320), team: C.current, moving: true, spin };
   C.stones.push(s);
   for (let i = 0; i < 900 && C.stones.some((x) => x.moving); i++) step(1 / 120);
   const best = C.stones.filter((x) => Math.hypot(x.x - HOUSE.x, x.y - HOUSE.y) < RING).length;
@@ -462,7 +467,7 @@ canvas.addEventListener('pointerdown', (e) => {
   const r = canvas.getBoundingClientRect();
   const x = (e.clientX - r.left) / r.width * W, y = (e.clientY - r.top) / r.height * H;
   angle = Math.atan2(y - START.y, x - START.x);
-  angle = clamp(angle, 0.35, Math.PI - 0.35);
+  angle = clamp(angle, -1.05, 1.05);
   C.angle = angle; draw();
 });
 const stoneBtn = $('#cPowerStone');
@@ -473,12 +478,10 @@ function setPowerFromEvent(e) {
 }
 stoneBtn.addEventListener('pointerdown', (e) => { stoneBtn.setPointerCapture(e.pointerId); setPowerFromEvent(e); });
 stoneBtn.addEventListener('pointermove', (e) => { if (stoneBtn.hasPointerCapture(e.pointerId)) setPowerFromEvent(e); });
+stoneBtn.addEventListener('pointerup', (e) => { if (stoneBtn.hasPointerCapture(e.pointerId)) { setPowerFromEvent(e); if (C && C.phase === 'aim' && humanTurn()) throwStone(); } });
 $('#cSpinL').addEventListener('click', () => { spin = -1; C.spin = spin; updateHud(); });
 $('#cSpinR').addEventListener('click', () => { spin = 1; C.spin = spin; updateHud(); });
-$('#cThrow').addEventListener('click', () => throwStone());
 $('#cSandbox').addEventListener('click', sandbox);
-$('#cSweep').addEventListener('pointerdown', () => { sweeping = true; $('#cSweep').textContent = '扫冰中'; });
-['pointerup', 'pointercancel', 'pointerleave'].forEach((ev) => $('#cSweep').addEventListener(ev, () => { sweeping = false; $('#cSweep').textContent = '按住扫冰'; }));
 $('#cNet').addEventListener('click', () => { loadBtDevices(); $('#cNetModal').classList.add('show'); });
 $('#cShellBtn').addEventListener('click', openShell);
 $('#cShellRun').addEventListener('click', runShell);
