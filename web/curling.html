@@ -14,6 +14,13 @@
     <button class="game-card" id="cStart"><b>开始对局</b><small>本机 / AI / LLM</small></button>
     <button class="game-card" id="cLobbyNet"><b>联机</b><small>PeerJS / 蓝牙 / WiFi</small></button>
   </div>
+  <div class="c-submode"><label>冰壶模式<select id="cSubMode">
+    <option value="double8">双球 8 壶（原版）</option>
+    <option value="single8">单球 8 壶</option>
+    <option value="double32">双球 32 壶</option>
+    <option value="single32">单球 32 壶</option>
+    <option value="single64">单球 64 壶</option>
+  </select></label></div>
   <div class="c-seats">
     <label>红队<select id="cSeat0"><option value="human">玩家</option><option value="local">本地算法</option><option value="llm">LLM</option></select></label>
     <label>蓝队<select id="cSeat1"><option value="human">玩家</option><option value="local" selected>本地算法</option><option value="llm">LLM</option></select></label>
