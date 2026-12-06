@@ -19,3 +19,5 @@
 .m-replay-item{display:flex;justify-content:space-between;padding:9px 10px;border-radius:8px;background:#1a1d1a;font-size:11px}
 .m-replay-item b{color:#e3c173}
 @media(max-width:620px){.m-main{padding-right:48px}.m-tools .ghost{height:30px;font-size:10px}.m-status{font-size:10px;max-width:55%}.m-top .ghost{font-size:10px;padding:0 9px}}
+
+#mLobby{background:radial-gradient(circle at 50% 35%,#1d271d,#080c08 70%);z-index:90}
