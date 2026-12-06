@@ -39,3 +39,8 @@
 .c-fine{display:flex;align-items:center;gap:2px;height:34px;border:1px solid #565b54;border-radius:17px;background:#202520;padding:0 3px}
 .c-fine button{width:24px;height:26px;border:0;border-radius:50%;background:transparent;color:#e3c173;font-size:15px}
 .c-fine span{min-width:38px;text-align:center;font-size:10px;color:#a9b0a9}
+.c-top{position:relative}
+.c-score{position:absolute;left:50%;transform:translateX(-50%)}
+.c-fine .fine-knob{width:28px;height:28px}
+.c-fine .fine-knob i{height:9px;transform-origin:50% 10px}
+@media (max-width:700px){.c-score{position:static;transform:none}}
