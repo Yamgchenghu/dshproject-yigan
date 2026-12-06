@@ -38,6 +38,16 @@ function curlingSeatValue(v) {
   if (s.startsWith('llm:')) return { type: 'llm', aiId: s.slice(4) };
   return { type: s || 'human' };
 }
+function syncCurlingSeatControls() {
+  for (let i = 0; i < 2; i++) {
+    const type = $('#cSeat' + i) && $('#cSeat' + i).value;
+    const diff = $('#cSeat' + i + 'Diff');
+    const think = $('#cSeat' + i + 'Think');
+    const isAi = String(type || '').startsWith('llm:') || type === 'local';
+    if (diff) diff.disabled = !isAi;
+    if (think) think.disabled = !String(type || '').startsWith('llm:');
+  }
+}
 function renderCurlingSeats() {
   const profiles = Array.isArray(S.aiProfiles) ? S.aiProfiles : [];
   for (const id of ['cSeat0', 'cSeat1']) {
@@ -48,14 +58,18 @@ function renderCurlingSeats() {
     if ([...el.options].some((o) => o.value === old)) el.value = old;
     else el.value = id === 'cSeat1' ? 'local' : 'human';
   }
+  syncCurlingSeatControls();
 }
 const CURLING_MODES = { double8: { stones: 8, perTurn: 2 }, single8: { stones: 8, perTurn: 1 }, double32: { stones: 32, perTurn: 2 }, single32: { stones: 32, perTurn: 1 }, single64: { stones: 64, perTurn: 1 } };
 function curlingModeCfg() { const k = ($('#cSubMode') && $('#cSubMode').value) || S.curlingSubMode || 'double8'; return CURLING_MODES[k] || CURLING_MODES.double8; }
 function readCurlingSeats() {
-  return [
-    curlingSeatValue($('#cSeat0') && $('#cSeat0').value),
-    curlingSeatValue($('#cSeat1') && $('#cSeat1').value),
-  ];
+  const one = (i) => {
+    const s = curlingSeatValue($('#cSeat' + i) && $('#cSeat' + i).value);
+    s.difficulty = ($('#cSeat' + i + 'Diff') && $('#cSeat' + i + 'Diff').value) || 'normal';
+    s.thinkLevel = ($('#cSeat' + i + 'Think') && $('#cSeat' + i + 'Think').value) || 'low';
+    return s;
+  };
+  return [one(0), one(1)];
 }
 function newGame(mode, seats) {
   const m = mode || ($('#cMode') ? $('#cMode').value : 'ai');
@@ -287,7 +301,7 @@ function aiTurn() {
     } else {
       const tx = target ? target.x : HOUSE.x, ty = target ? target.y : HOUSE.y;
       a = Math.atan2(ty - START.y, tx - START.x);
-      const diff = S.difficulty || 'normal';
+      const diff = (C.seats && C.seats[C.current] && C.seats[C.current].difficulty) || S.difficulty || 'normal';
       const err = diff === 'easy' ? .055 : diff === 'master' ? .012 : .028;
       a += (Math.random() * 2 - 1) * err;
       const dist = Math.hypot(tx - START.x, ty - START.y);
@@ -305,10 +319,11 @@ async function askLLM() {
     const profiles = Array.isArray(S.aiProfiles) ? S.aiProfiles : [];
     const seat = C.seats && C.seats[C.current];
     const wanted = seat && seat.type === 'llm' && seat.aiId;
+    const thinkLevel = (seat && seat.thinkLevel) || 'low';
     const profile = profiles.find((x) => x.id === wanted) || profiles.find((x) => x.id === ($('#cProfile') && $('#cProfile').value)) || profiles[0];
     if (!profile || !profile.baseUrl || !profile.model || !profile.apiKey) return null;
     const base = profile.baseUrl.replace(/\/$/, '');
-    const body = { model: profile.model, messages: [{ role: 'system', content: '你是冰壶算法。只返回 JSON：{"angle":角度,"power":0到1,"spin":-1或1}。' }, { role: 'user', content: JSON.stringify({ house: [HOUSE.x, HOUSE.y], start: [START.x, START.y], stones: C.stones.map((s) => [s.team, Math.round(s.x), Math.round(s.y)]), end: C.end, score: C.score }) }], temperature: .3, max_tokens: 120 };
+    const body = { model: profile.model, messages: [{ role: 'system', content: '你是冰壶算法。思考强度=' + thinkLevel + '。只返回 JSON：{"angle":角度,"power":0到1,"spin":-1或1}。' }, { role: 'user', content: JSON.stringify({ house: [HOUSE.x, HOUSE.y], start: [START.x, START.y], stones: C.stones.map((s) => [s.team, Math.round(s.x), Math.round(s.y)]), end: C.end, score: C.score }) }], temperature: .3, max_tokens: 120 };
     const res = await fetch(base + '/chat/completions', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + profile.apiKey }, body: JSON.stringify(body) });
     const data = await res.json();
     const text = data.choices?.[0]?.message?.content || '';
@@ -653,6 +668,7 @@ function resize() {
 }
 window.addEventListener('resize', resize);
 renderCurlingSeats();
+['cSeat0','cSeat1'].forEach((id) => { const el=$('#'+id); if(el) el.addEventListener('change',syncCurlingSeatControls); });
 newGame('ai');
 resize();
 })();
