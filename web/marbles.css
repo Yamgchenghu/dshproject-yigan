@@ -35,3 +35,5 @@
 #marbleApp .stage{position:relative;flex:1;min-width:0;height:100%;overflow:hidden}
 #marbleApp .panel{width:clamp(190px,23.5vw,252px)}
 #mCueDock{position:absolute;right:4px;top:calc(50% + 4px);transform:translateY(-50%);z-index:5}
+.m-net-actions{display:flex;gap:8px;margin:10px 0}
+.m-net-actions button{flex:1}
