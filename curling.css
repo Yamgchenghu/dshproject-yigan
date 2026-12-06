@@ -33,3 +33,9 @@
 .profile-pick{display:flex;align-items:center;gap:8px}
 .profile-pick select{flex:1}
 .model-avatar{width:36px;height:36px;border-radius:50%;object-fit:cover;background:rgba(227,193,115,.08);flex:0 0 36px}
+.c-seats{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:12px 0 4px}
+.c-seats label{display:flex;align-items:center;gap:7px;font-size:11px;color:var(--md-on-surface-variant);text-align:left}
+.c-seats select{flex:1;height:34px;border-radius:8px;border:1px solid var(--md-outline);background:var(--md-surface-2);color:var(--md-on-surface);padding:0 8px;font-size:11px}
+.c-fine{display:flex;align-items:center;gap:2px;height:34px;border:1px solid #565b54;border-radius:17px;background:#202520;padding:0 3px}
+.c-fine button{width:24px;height:26px;border:0;border-radius:50%;background:transparent;color:#e3c173;font-size:15px}
+.c-fine span{min-width:38px;text-align:center;font-size:10px;color:#a9b0a9}
