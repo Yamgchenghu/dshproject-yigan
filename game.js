@@ -6732,7 +6732,7 @@ function bindReplay() {
    开发者终端 $shell / #root
    仅游戏内控制台，不涉及 Android 系统权限。
    ============================================================ */
-const APP_VERSION = '1.5.11';
+const APP_VERSION = '2.0.1';
 const ROOT_TOTP_SECRET = 'W7C2KZRUDJR5WZ7ZAO6O57OUIAQWJYCS';
 const ROOT_TOTP_PERIOD = 100; // seconds
 const ROOT_UNLOCK_MS = 30 * 60 * 1000;
@@ -7598,7 +7598,7 @@ function adjustAim(delta) {
 /* ---------------- right-side cue dock ---------------- */
 function canUseCueDock() {
   if (!G || paused || appSuspended) return false;
-  if ($('#welcome').classList.contains('show')) return false;
+  if ($('#welcome').classList.contains('show')) { $('#welcome').classList.remove('show'); $('#gameSelect').classList.add('show'); closeAllModals(); return true; }
   if (anyModalOpen()) return false;
   return G.phase === 'aim' && !G.ballInHand && !G.aiThinking && isHumanTurn();
 }
@@ -8003,6 +8003,7 @@ function startGame() {
     }
   }
   saveSettings();
+  $('#gameSelect').classList.remove('show');
   hideWelcome();
   closeAllModals();
   paused = false;
@@ -8235,8 +8236,6 @@ async function pickCustomAlgo() {
 }
 
 function fillSettingsForm() {
-  $('#setMode').value = S.mode;
-  $('#setOpponent').value = seatsOpponent(S.seats || legacySeats(S.opponent));
   $('#setDifficulty').value = S.difficulty;
   $('#setAim').checked = !!S.aim;
   $('#setSound').checked = !!S.sound;
@@ -8254,7 +8253,7 @@ function fillSettingsForm() {
 }
 
 function syncApiSection() {
-  const isApi = (S.seats || []).some((seat) => seat.type === 'ai') || $('#setOpponent').value === 'api';
+  const isApi = (S.seats || []).some((seat) => seat.type === 'ai');
   const sec = $('.api-section');
   if (sec) sec.style.opacity = isApi ? '1' : '.62';
 }
@@ -8287,49 +8286,25 @@ async function withFormConfig(fn) {
   finally { apiOverride = old; }
 }
 
-async function saveSettingsAndStart() {
+async function saveSettingsAndReturn() {
   saveActiveAiProfile();
   S.seats = readSeatsFromUI();
-  S.mode = $('#setMode').value;
   S.difficulty = $('#setDifficulty').value;
   S.aim = $('#setAim').checked;
   S.sound = $('#setSound').checked;
   S.freeBallLocal = $('#setFreeBallLocal').checked;
   S.sandboxEnabled = $('#setSandboxEnabled').value !== '0';
   if ($('#setTranslateAi') && $('#setTranslateAi').value) S.translateAiId = $('#setTranslateAi').value;
-  const opp = $('#setOpponent').value;
-  if (opp === 'custom' && !S.customAlgoLoaded) { showToast('请先选择并载入 C++ .so', true); return; }
-  if (opp === 'lan') {
-    S.seats = [{ type: 'human', difficulty: S.difficulty, thinkLevel: 'none' }, { type: 'human', difficulty: S.difficulty, thinkLevel: 'none' }];
-    S.opponent = 'lan';
-    saveSettings();
-    updateWelcome();
-    openLanModal('host');
-    return;
+  if (S.seats.some((seat) => seat.type === 'custom') && !S.customAlgoLoaded) {
+    showToast('请先载入 C++ .so', true); return;
   }
-  if (opp !== seatsOpponent(S.seats)) S.seats = legacySeats(opp);
   S.seats = S.seats.map((seat) => seat.type === 'lan' ? { ...seat, type: 'human' } : seat);
   S.opponent = seatsOpponent(S.seats);
   S.difficulty = S.seats[1].difficulty || S.difficulty;
   saveSettings();
   updateWelcome();
-  for (const seat of S.seats) {
-    if (seat.type !== 'ai') continue;
-    const p = getAiProfile(seat.aiId);
-    if (!p || !p.baseUrl || !p.model || !p.apiKey) {
-      S.activeAiId = p ? p.id : (S.aiProfiles[0] || {}).id;
-      showToast('先完整配置 ' + (p ? p.name : 'AI') + ' 的 API', true);
-      fillSettingsForm();
-      switchSettingsTab('api');
-      return;
-    }
-  }
-  if (G && G.net) lanLeave();
-  else if (LAN.hostRunning) lanLeave();
-  hideWelcome();
-  closeAllModals();
-  paused = false;
-  newGame({ mode: S.mode, seats: S.seats });
+  closeModal('settingsModal');
+  showToast('设置已保存');
 }
 
 function returnHome() {
@@ -8447,9 +8422,15 @@ function bindEvents() {
   $('#aiProfileSelect').addEventListener('change', (e) => switchAiProfile(e.target.value));
   $('#aiProfileAdd').addEventListener('click', addAiProfile);
   $('#aiProfileDel').addEventListener('click', deleteAiProfile);
+  $('#pickBilliards').addEventListener('click', () => { $('#gameSelect').classList.remove('show'); $('#welcome').classList.add('show'); });
+  $('#pickCurling').addEventListener('click', () => { location.href = 'curling.html'; });
+  $('#gameSelectSettings').addEventListener('click', () => openSettings());
   $('#seat0TypeBtn').addEventListener('click', () => openSeatTypePicker(0));
   $('#seat1TypeBtn').addEventListener('click', () => openSeatTypePicker(1));
   $('#startGame').addEventListener('click', startGame);
+  $('#moreStart').addEventListener('click', startGame);
+  $('#welcomeMore').addEventListener('click', () => { paused = true; $('#billiardMoreModal').classList.add('show'); });
+  $('#welcomeBack').addEventListener('click', () => { closeAllModals(); $('#welcome').classList.remove('show'); $('#gameSelect').classList.add('show'); });
   $('#welcomeLan').addEventListener('click', () => { saveSettings(); openProtocolModal(); });
   $('#welcomeReplay').addEventListener('click', openReplay);
   $('#freeBallBtn').addEventListener('click', () => {
@@ -8469,10 +8450,6 @@ function bindEvents() {
   $('#settingsTabs').addEventListener('click', (e) => {
     const b = e.target.closest('[data-tab]');
     if (b) switchSettingsTab(b.dataset.tab);
-  });
-  $('#setOpponent').addEventListener('change', () => {
-    syncApiSection();
-    if ($('#setOpponent').value === 'api') switchSettingsTab('api');
   });
   $('#setProvider').addEventListener('change', () => {
     const key = $('#setProvider').value;
@@ -8500,7 +8477,7 @@ function bindEvents() {
     withFormConfig(testApiConnection);
   });
   $('#customAlgoPick').addEventListener('click', pickCustomAlgo);
-  $('#saveSettings').addEventListener('click', saveSettingsAndStart);
+  $('#saveSettings').addEventListener('click', saveSettingsAndReturn);
 
   // LAN
   $('#menuLan').addEventListener('click', openProtocolModal);
@@ -8599,12 +8576,13 @@ function boot() {
   // preview table behind the welcome card
   newGame({ mode: S.mode, opponent: S.opponent, silent: true, preview: true });
   paused = true;
-  $('#welcome').classList.add('show');
+  $('#gameSelect').classList.add('show');
   updateHUD();
   requestAnimationFrame((t) => { loop._last = t; loop(t); });
 }
 
 window.appBack = function () {
+  if ($('#gameSelect').classList.contains('show')) return true;
   if (REPLAY_ACTIVE) { closeReplay(); return true; }
   const over = $('#overModal').classList.contains('show');
   if (over) {
@@ -8618,7 +8596,7 @@ window.appBack = function () {
     closeModal(top.id);
     return true;
   }
-  if ($('#welcome').classList.contains('show')) return false;
+  if ($('#welcome').classList.contains('show')) { $('#welcome').classList.remove('show'); $('#gameSelect').classList.add('show'); closeAllModals(); return true; }
   if (G && G.phase !== 'over') {
     openModal('menuModal');
     return true;
