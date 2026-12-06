@@ -13,18 +13,31 @@
   <div class="game-select-foot"><button class="ghost" id="mLobbySettings">设置</button><button class="ghost" id="mLobbyBack">返回主菜单</button></div></div>
 </div>
 
-<div id="marbleApp">
-  <header class="m-top">
-    <button class="ghost" id="mBack">← 主菜单</button>
-    <div class="m-score" id="mScore"></div>
-    <div class="m-top-actions"><button class="ghost" id="mReplay">回放</button><button class="ghost" id="mSettings">设置</button></div>
-  </header>
-  <main class="m-main">
+<div id="marbleApp" class="app">
+  <main class="stage" id="stage">
     <canvas id="mField" width="1000" height="550"></canvas>
-    <div class="m-status" id="mStatus">拖拽瞄准，拉动弹珠松手弹出</div>
-    <div class="m-tools"><button class="ghost" id="mSandbox">沙箱</button><div class="m-fine"><div class="fine-knob" id="mFineKnob" role="slider"><i></i></div><span id="mFineVal">0.0°</span><button id="mFineL">−</button><button id="mFineR">+</button></div></div>
-    <div class="m-power" id="mPower"><div class="m-power-track"><div class="m-power-fill" id="mPowerFill"></div><div class="m-power-stone" id="mPowerStone"><i></i></div></div><span>力度</span></div>
+    <div class="stage-top">
+      <div class="brand"><div class="logo-ball"><span>●</span></div><div class="brand-text"><h1>打弹子</h1><span id="mModeTag">MARBLES · 2–4 PLAYERS</span></div></div>
+      <div class="top-actions"><button class="icon-btn" id="mBack">←</button><button class="icon-btn" id="mSettings">⚙</button></div>
+    </div>
+    <div class="hint-bar" id="mStatus">拖拽瞄准 · 右侧拉杆松手弹出</div>
+    <div class="cue-dock" id="mCueDock">
+      <div class="dock-top"><span>微调</span><button id="mFineReset">↺</button></div>
+      <div class="fine-knob" id="mFineKnob" role="slider" tabindex="0"><i></i></div>
+      <div class="cue-track" id="mCueTrack"><div class="cue-fill" id="mCueFill"></div>
+        <div class="cue-stick" id="mCueStick"><span class="cue-tip"></span><span class="cue-shaft"></span><span class="cue-wrap"></span><span class="cue-butt"></span></div>
+      </div>
+      <div class="dock-power"><span>力度</span></div>
+      <div class="dock-hint" id="mFineVal">0.0°</div>
+    </div>
   </main>
+  <aside class="panel">
+    <div class="panel-head"><span class="panel-kicker">MARBLES</span><span class="rule-tag" id="mModeTag2">2P</span></div>
+    <div class="scoreboard" id="mScore"></div>
+    <div class="match-box"><div class="match-line" id="mMatchLine">准备弹出</div><div class="target-line">把圈内弹珠打出圈</div></div>
+    <div class="log" id="mLog"></div>
+    <div class="panel-foot"><button id="mReplay"><span>▶</span>回放</button><button id="mSandbox"><span>◎</span>沙箱</button></div>
+  </aside>
 </div>
 <div class="overlay" id="mSettingsModal"><div class="modal protocol-modal"><div class="modal-head"><div><div class="eyebrow">MARBLES</div><h2>打弹子设置</h2></div><button class="x" data-mclose="mSettingsModal">✕</button></div>
   <div class="settings-scroll"><div class="field-row"><label class="field"><span>对手</span><select id="mMode"><option value="ai">单人 + 本地算法</option><option value="llm">单人 + LLM</option><option value="pvp">双人同机</option></select></label><label class="field"><span>人数</span><select id="mPlayers"><option value="2">2 人</option><option value="3">3 人</option><option value="4">4 人</option></select></label><label class="field"><span>思考强度</span><select id="mThink"><option value="none">无</option><option value="low" selected>低</option><option value="high">高</option><option value="max">最高</option></select></label><label class="field"><span>难度</span><select id="mDifficulty"><option value="easy">休闲</option><option value="normal">标准</option><option value="master">大师</option></select></label></div><div class="field-row"><label class="field"><span>LLM 配置</span><span class="profile-pick"><select id="mProfile"></select><img class="model-avatar" id="mProfileAvatar" alt=""></span></label></div><p class="fineprint">每人 3 颗彩头；把圈内弹珠打出圈就赢走。自己的弹珠停在圈内可继续打。</p></div>
