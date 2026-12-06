@@ -28,3 +28,5 @@
 .c-shell{margin:8px 18px;padding:10px;height:180px;overflow:auto;background:#0d110d;border:1px solid #343a34;border-radius:10px;font:11px/1.55 ui-monospace,monospace;color:#b9c9bd;white-space:pre-wrap}
 .c-shell-input{display:flex;gap:6px;padding:0 18px 8px}
 .c-shell-input input{flex:1;height:36px;border-radius:8px;border:1px solid #565b54;background:#111411;color:#e6e2da;padding:0 10px;font:12px ui-monospace,monospace}
+
+#cLobby{background:radial-gradient(circle at 50% 35%,#1d271d,#080c08 70%);z-index:90}
