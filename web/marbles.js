@@ -151,6 +151,16 @@ function fire(a = angle + fine, p = power, force = false) {
   };
   requestAnimationFrame(tick);
 }
+function showMarblesOver() {
+  if (!M || (M.winner !== 0 && M.winner !== 1 && M.winner !== 2 && M.winner !== 3 && M.winner !== -1)) return;
+  const win = M.winner === -1 ? '' : (M.winner === 0 ? 'VICTORY' : 'LOSE');
+  $('#mOverTitle').textContent = M.winner === -1 ? 'DRAW' : win;
+  $('#mOverEmblem').textContent = M.winner === -1 ? '🤝' : (M.winner === 0 ? '🏆' : '●');
+  $('#mOverSub').textContent = M.winner === -1 ? '平局' : (M.winner === 0 ? '你赢了' : `${MARBLE_NAMES[M.winner]}赢了`);
+  $('#mOverScore').textContent = M.scores.join(' : ');
+  $('#mOverModal').classList.add('show');
+}
+
 function finishShot(before, frames) {
   const sh = M.shooter;
   const outside = M.targets.filter((b) => Math.hypot(b.x - CIRCLE.x, b.y - CIRCLE.y) > CIRCLE.r);
@@ -163,7 +173,7 @@ function finishShot(before, frames) {
     const mx = Math.max(...M.scores);
     const winners = M.scores.map((x, i) => x === mx ? i : -1).filter((i) => i >= 0);
     M.winner = winners.length === 1 ? winners[0] : -1;
-    M.phase = 'over'; updateHud(); draw(); return;
+    M.phase = 'over'; updateHud(); draw(); showMarblesOver(); return;
   }
   if (!inside) M.current = (M.current + 1) % M.players;
   resetShooter();
@@ -274,6 +284,9 @@ $('#mLobbyBack').addEventListener('click', () => { location.href = 'index.html';
 $('#mStart').addEventListener('click', () => { $('#mLobby').classList.remove('show'); newGame($('#mMode').value || 'ai'); });
 $('#mLobbySettings').addEventListener('click', openSettings);
 $('#mLobbyReplay').addEventListener('click', openReplay);
+$('#mOverAgain').addEventListener('click', () => { $('#mOverModal').classList.remove('show'); newGame($('#mMode').value || 'ai'); });
+$('#mOverMenu').addEventListener('click', () => { location.href = 'index.html'; });
+$('#mOverReplay').addEventListener('click', () => { $('#mOverModal').classList.remove('show'); openReplay(); });
 document.querySelectorAll('[data-mclose]').forEach((b) => b.addEventListener('click', () => $('#' + b.dataset.mclose).classList.remove('show')));
 function resize() {
   const dpr = Math.min(2, window.devicePixelRatio || 1);
