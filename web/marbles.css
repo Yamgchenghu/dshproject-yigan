@@ -1,0 +1,21 @@
+.marble-body{margin:0;background:#0b0e0b;color:#e6e2da;font-family:system-ui,"Noto Sans SC",sans-serif;overflow:hidden}
+#marbleApp{height:100dvh;display:flex;flex-direction:column}
+.m-top{display:flex;align-items:center;justify-content:space-between;padding:8px 12px;border-bottom:1px solid #343a34;background:#111411}
+.m-top .ghost{height:34px;border-radius:17px;font-size:11px;padding:0 14px}
+.m-score{display:flex;gap:16px;font-weight:700;font-size:13px}
+.m-score b{font-size:20px;margin-left:5px;color:#e3c173}
+.m-top-actions{display:flex;gap:6px}
+.m-main{position:relative;flex:1;min-height:0;display:flex;align-items:center;justify-content:center;padding:0 54px 0 8px}
+#mField{width:100%;height:100%;display:block;max-width:1100px}
+.m-status{position:absolute;left:14px;bottom:10px;background:rgba(17,20,17,.88);color:#a9b0a9;font-size:11px;padding:5px 9px;border-radius:8px;max-width:60%}
+.m-tools{position:absolute;left:14px;top:12px;display:flex;gap:6px}
+.m-tools .ghost{height:34px;border-radius:17px;font-size:11px}
+.m-power{position:absolute;right:8px;top:12px;bottom:12px;width:44px;display:flex;flex-direction:column;align-items:center;gap:6px;color:#a9b0a9;font-size:10px}
+.m-power-track{position:relative;flex:1;width:16px;border-radius:8px;background:#1a1d1a;border:1px solid #343a34}
+.m-power-fill{position:absolute;left:0;right:0;bottom:0;height:10%;background:linear-gradient(#e3c173,#8e6b2f);border-radius:8px}
+.m-power-stone{position:absolute;left:50%;bottom:10%;width:32px;height:32px;transform:translate(-50%,50%);border-radius:50%;background:radial-gradient(circle at 35% 30%,#f7f4ec,#b9c9d9 55%,#5f7f9e);border:2px solid #e9e2d4;box-shadow:0 2px 8px #000;cursor:pointer;touch-action:none}
+.m-power-stone i{position:absolute;inset:8px;border-radius:50%;background:#e3c173;opacity:.85}
+.m-replay-list{padding:8px 18px;display:flex;flex-direction:column;gap:4px;max-height:50vh;overflow:auto}
+.m-replay-item{display:flex;justify-content:space-between;padding:9px 10px;border-radius:8px;background:#1a1d1a;font-size:11px}
+.m-replay-item b{color:#e3c173}
+@media(max-width:620px){.m-main{padding-right:48px}.m-tools .ghost{height:30px;font-size:10px}.m-status{font-size:10px;max-width:55%}.m-top .ghost{font-size:10px;padding:0 9px}}
