@@ -21,29 +21,21 @@
   <div class="game-select-foot"><button class="ghost" id="cLobbySettings">设置</button><button class="ghost" id="cLobbyBack">返回主菜单</button><button class="ghost" id="cLobbyReplay">回放</button></div></div>
 </div>
 
-<div id="curlingApp">
-  <header class="c-top">
-    <button class="ghost c-back" id="cBack">← 主菜单</button>
-    <div class="c-score">
-      <span class="c-team red" id="cRedScore">0</span>
-      <span class="c-end" id="cEnd">第 1 局</span>
-      <span class="c-team blue" id="cBlueScore">0</span>
-    </div>
-    <div class="c-top-actions">
-      <button class="ghost" id="cNet">联机</button>
-      <button class="ghost" id="cShellBtn">Shell</button>
-      <button class="ghost" id="cSettings">设置</button>
-      <button class="ghost" id="cReplay">回放</button>
-    </div>
-  </header>
-  <main class="c-main">
+<div id="curlingApp" class="app">
+  <main class="stage" id="stage">
     <canvas id="cSheet" width="1000" height="550"></canvas>
-    <div class="c-status" id="cStatus">拖拽冰面瞄准，拉动右侧冰壶松手投出</div>
-    <div class="c-tools">
-      <button class="c-spin" id="cSpinL">↶</button>
-      <button class="c-spin" id="cSpinR">↷</button>
-      <button class="ghost" id="cSandbox">沙箱</button>
+    <div class="stage-top">
+      <div class="brand">
+        <div class="logo-ball"><span>🥌</span></div>
+        <div class="brand-text"><h1>冰壶对决</h1><span>4 ENDS · 8 STONES · 2 PER TURN</span></div>
+      </div>
+      <div class="top-actions">
+        <button class="icon-btn" id="cBack" aria-label="返回">←</button>
+        <button class="icon-btn" id="cNet" aria-label="联机">⇄</button>
+        <button class="icon-btn" id="cSettings" aria-label="设置">⚙</button>
+      </div>
     </div>
+    <div class="hint-bar" id="cStatus">拖拽冰面瞄准 · 右侧拉杆松手投出</div>
     <div class="cue-dock" id="cCueDock">
       <div class="dock-top"><span>微调</span><button id="cFineReset">↺</button></div>
       <div class="fine-knob" id="cFineKnob" role="slider" tabindex="0"><i></i></div>
@@ -54,6 +46,16 @@
       <div class="dock-hint" id="cFineVal">0.0°</div>
     </div>
   </main>
+  <aside class="panel">
+    <div class="panel-head"><span class="panel-kicker">CURLING</span><span class="rule-tag" id="cEnd">第 1 局</span></div>
+    <div class="scoreboard">
+      <div class="pcard"><div class="pava">红</div><div class="pmain"><div class="ptop"><b>红队</b><span class="ptag solid">RED</span></div><div class="pballs"><span class="log-line">大本营实时分</span></div></div><div class="pnum"><b id="cRedScore">0</b><small>分</small></div></div>
+      <div class="pcard"><div class="pava">蓝</div><div class="pmain"><div class="ptop"><b>蓝队</b><span class="ptag stripe">BLUE</span></div><div class="pballs"><span class="log-line">大本营实时分</span></div></div><div class="pnum"><b id="cBlueScore">0</b><small>分</small></div></div>
+    </div>
+    <div class="match-box"><div class="match-line" id="cMatchLine">准备投壶</div><div class="target-line" id="cTargetLine">距离越近分越高</div></div>
+    <div class="c-spin-row"><button class="c-spin" id="cSpinL">↶</button><button class="c-spin" id="cSpinR">↷</button><button class="ghost" id="cSandbox">沙箱</button></div>
+    <div class="panel-foot"><button id="cReplay"><span>▶</span>回放</button><button id="cShellBtn"><span>$</span>Shell</button></div>
+  </aside>
 </div>
 <div class="overlay" id="cSettingsModal">
   <div class="modal protocol-modal">
