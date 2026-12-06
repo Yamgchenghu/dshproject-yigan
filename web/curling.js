@@ -12,7 +12,7 @@ const canvas = $('#cSheet'), ctx = canvas.getContext('2d');
 let view = { scale: 1, ox: 0, oy: 0, dpr: 1 };
 let C = null, raf = 0, last = 0, power = 0.55, angle = 0, fine = 0, spin = 1;
 let replaying = false;
-let net = { role: '', peer: null, conn: null, code: '', connected: false };
+let net = { role: '', peer: null, conn: null, code: '', connected: false, guestName: '加入者' };
 function loadSharedSettings() {
   let raw = '';
   try { if (window.Android && typeof window.Android.loadPrefs === 'function') raw = window.Android.loadPrefs() || ''; } catch (e) {}
@@ -93,10 +93,25 @@ function startEnd() {
   C.current = 1 - C.hammer;
   C.phase = 'aim';
   C.live = true;
+  C.localSeat = 0;
   C.history = C.history || [];
   updateHud();
 }
-function teamName(t) { return t === 0 ? '红队' : '蓝队'; }
+function teamName(t) {
+  if (!C) return t === 0 ? '红队' : '蓝队';
+  if (C.mode === 'lan-host') return t === 0 ? '你' : (net.guestName || '加入者');
+  if (C.mode === 'lan-guest') return t === 1 ? '你' : '房主';
+  const seat = C.seats && C.seats[t];
+  if (seat) {
+    if (seat.type === 'human') return t === C.localSeat ? '你' : (t === 0 ? '玩家1' : '玩家2');
+    if (seat.type === 'local') return '本地算法';
+    if (seat.type === 'llm') {
+      const p = (S.aiProfiles || []).find((x) => x.id === seat.aiId);
+      return p ? (p.name || p.model || 'LLM') : 'LLM';
+    }
+  }
+  return t === 0 ? '红队' : '蓝队';
+}
 function addCurLog(text) { if (!C) return; C.log = C.log || []; C.log.push(String(text)); if (C.log.length > 20) C.log.shift(); renderCurLog(); }
 function renderCurLog() { const el = $('#cLog'); if (!el || !C) return; el.innerHTML = (C.log || []).slice(-4).map((t) => `<div class="log-line">${esc(t)}</div>`).join(''); }
 function housePoints(d) { if (d > RING) return 0; if (d <= RING * .25) return 4; if (d <= RING * .5) return 3; if (d <= RING * .75) return 2; return 1; }
@@ -110,6 +125,7 @@ function humanTurn() {
 function updateHud() {
   const live = [0, 0];
   if (C.live !== false) for (const s of C.stones) live[s.team] += housePoints(Math.hypot(s.x - HOUSE.x, s.y - HOUSE.y));
+  const tn0 = $('#cTeam0'), tn1 = $('#cTeam1'); if (tn0) tn0.textContent = teamName(0); if (tn1) tn1.textContent = teamName(1);
   $('#cRedScore').textContent = C.score[0] + live[0];
   $('#cBlueScore').textContent = C.score[1] + live[1];
   $('#cEnd').textContent = `第 ${C.end} / ${C.maxEnds} 局`;
