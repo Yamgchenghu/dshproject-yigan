@@ -24,3 +24,7 @@
 .profile-pick{display:flex;align-items:center;gap:8px}
 .profile-pick select{flex:1}
 .model-avatar{width:36px;height:36px;border-radius:50%;object-fit:cover;background:rgba(227,193,115,.08);flex:0 0 36px}
+
+.m-fine{display:flex;align-items:center;gap:2px;height:34px;border:1px solid #565b54;border-radius:17px;background:#202520;padding:0 3px}
+.m-fine button{width:24px;height:26px;border:0;border-radius:50%;background:transparent;color:#e3c173;font-size:15px}
+.m-fine span{min-width:38px;text-align:center;font-size:10px;color:#a9b0a9}
