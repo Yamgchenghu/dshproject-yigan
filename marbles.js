@@ -259,6 +259,7 @@ $('#mFineL').addEventListener('click', () => { fine = clamp(fine - .001745, -.08
 $('#mFineR').addEventListener('click', () => { fine = clamp(fine + .001745, -.08, .08); $('#mFineVal').textContent = (fine * 180 / Math.PI).toFixed(1) + '°'; draw(); });
 $('#mSettings').addEventListener('click', openSettings);
 $('#mApply').addEventListener('click', applySettings);
+$('#mSettingsHome').addEventListener('click', () => { location.href = 'index.html'; });
 $('#mReplay').addEventListener('click', openReplay);
 $('#mPlayReplay').addEventListener('click', playReplay);
 $('#mBack').addEventListener('click', () => { $('#mLobby').classList.add('show'); });
