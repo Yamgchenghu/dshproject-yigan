@@ -67,6 +67,7 @@ function startEnd() {
   updateHud();
 }
 function teamName(t) { return t === 0 ? '红队' : '蓝队'; }
+function housePoints(d) { if (d > RING) return 0; if (d <= RING * .25) return 4; if (d <= RING * .5) return 3; if (d <= RING * .75) return 2; return 1; }
 function humanTurn() {
   if (!C || C.winner || replaying) return false;
   if (C.mode === 'lan-host') return C.current === 0 && net.connected;
@@ -76,7 +77,7 @@ function humanTurn() {
 
 function updateHud() {
   const live = [0, 0];
-  if (C.live !== false) for (const s of C.stones) if (Math.hypot(s.x - HOUSE.x, s.y - HOUSE.y) <= RING) live[s.team]++;
+  if (C.live !== false) for (const s of C.stones) live[s.team] += housePoints(Math.hypot(s.x - HOUSE.x, s.y - HOUSE.y));
   $('#cRedScore').textContent = C.score[0] + live[0];
   $('#cBlueScore').textContent = C.score[1] + live[1];
   $('#cEnd').textContent = `第 ${C.end} / ${C.maxEnds} 局`;
@@ -87,8 +88,8 @@ function updateHud() {
   else who = C.current === 0 ? '你' : 'AI';
   const left = 8 - C.throws[C.current];
   $('#cStatus').textContent = C.winner ? `${C.winner === 0 ? '红队' : '蓝队'}获胜` : `${who}· 拉冰壶松手投出 · 本局还剩 ${left} 壶`;
-  $('#cPowerStone').style.bottom = (power * 100) + '%';
-  $('#cPowerFill').style.height = (power * 100) + '%';
+  const fill = $('#cCueFill'); if (fill) fill.style.height = (power * 100) + '%';
+  const stick = $('#cCueStick'); if (stick) stick.style.transform = `translateY(${-power * 46}px)`;
   $('#cSpinL').classList.toggle('active', spin < 0);
   $('#cSpinR').classList.toggle('active', spin > 0);
 }
@@ -238,16 +239,10 @@ function finishThrow(before, frames, thrown) {
 }
 
 function scoreEnd() {
-  const inHouse = C.stones.filter((s) => Math.hypot(s.x - HOUSE.x, s.y - HOUSE.y) <= RING);
-  let best = null, bd = Infinity;
-  for (const s of inHouse) { const d = Math.hypot(s.x - HOUSE.x, s.y - HOUSE.y); if (d < bd) { bd = d; best = s; } }
-  let pts = 0;
-  if (best) {
-    const oppDist = inHouse.filter((s) => s.team !== best.team).reduce((m, s) => Math.min(m, Math.hypot(s.x - HOUSE.x, s.y - HOUSE.y)), Infinity);
-    pts = inHouse.filter((s) => s.team === best.team && Math.hypot(s.x - HOUSE.x, s.y - HOUSE.y) < oppDist).length;
-    C.score[best.team] += pts;
-    C.lastResult = `${teamName(best.team)} +${pts}`;
-  } else C.lastResult = '本局 0:0';
+  const pts = [0, 0];
+  for (const s of C.stones) pts[s.team] += housePoints(Math.hypot(s.x - HOUSE.x, s.y - HOUSE.y));
+  C.score[0] += pts[0]; C.score[1] += pts[1];
+  C.lastResult = `红 +${pts[0]} / 蓝 +${pts[1]}`;
   C.phase = 'resolving';
   C.live = false;
   updateHud();
@@ -586,19 +581,25 @@ canvas.addEventListener('pointerdown', (e) => {
   fine = 0;
   C.angle = angle; draw();
 });
-const stoneBtn = $('#cPowerStone');
+const cueTrack = $('#cCueTrack');
 function setPowerFromEvent(e) {
-  const track = $('.c-power-track').getBoundingClientRect();
+  const track = cueTrack.getBoundingClientRect();
   power = clamp((e.clientY - track.top) / track.height, .08, 1);
-  C.power = power; updateHud(); draw();
+  if (C) C.power = power;
+  updateHud(); draw();
 }
-stoneBtn.addEventListener('pointerdown', (e) => { stoneBtn.setPointerCapture(e.pointerId); setPowerFromEvent(e); });
-stoneBtn.addEventListener('pointermove', (e) => { if (stoneBtn.hasPointerCapture(e.pointerId)) setPowerFromEvent(e); });
-stoneBtn.addEventListener('pointerup', (e) => { if (stoneBtn.hasPointerCapture(e.pointerId)) { setPowerFromEvent(e); if (C && C.phase === 'aim' && humanTurn()) throwStone(); } });
+let cueDrag = false;
+if (cueTrack) {
+  cueTrack.addEventListener('pointerdown', (e) => { if (!humanTurn() || C.phase !== 'aim') return; cueDrag = true; cueTrack.setPointerCapture(e.pointerId); setPowerFromEvent(e); });
+  cueTrack.addEventListener('pointermove', (e) => { if (cueDrag) setPowerFromEvent(e); });
+  cueTrack.addEventListener('pointerup', (e) => { if (!cueDrag) return; cueDrag = false; setPowerFromEvent(e); if (C && C.phase === 'aim' && humanTurn()) throwStone(); });
+  cueTrack.addEventListener('pointercancel', () => { cueDrag = false; });
+}
 $('#cSpinL').addEventListener('click', () => { spin = -1; C.spin = spin; updateHud(); });
 $('#cSpinR').addEventListener('click', () => { spin = 1; C.spin = spin; updateHud(); });
 $('#cSandbox').addEventListener('click', sandbox);
 $('#cProfile').addEventListener('change', () => { const ps=Array.isArray(S.aiProfiles)?S.aiProfiles:[]; const p=ps.find(x=>x.id===$('#cProfile').value); const im=$('#cProfileAvatar'); if(im) im.src=avatarForProfile(p); });
+$('#cFineReset').addEventListener('click', () => { fine = 0; $('#cFineVal').textContent = '0.0°'; draw(); });
 $('#cNet').addEventListener('click', () => { loadBtDevices(); $('#cNetModal').classList.add('show'); });
 $('#cShellBtn').addEventListener('click', openShell);
 $('#cShellRun').addEventListener('click', runShell);
@@ -616,8 +617,6 @@ $('#cStart').addEventListener('click', () => { $('#cLobby').classList.remove('sh
 let cFineDrag=null;
 const cKnob=$('#cFineKnob');
 if(cKnob){cKnob.addEventListener('pointerdown',(e)=>{cFineDrag={id:e.pointerId,y:e.clientY,f:fine};try{cKnob.setPointerCapture(e.pointerId)}catch(err){};e.preventDefault();});cKnob.addEventListener('pointermove',(e)=>{if(!cFineDrag||e.pointerId!==cFineDrag.id)return;fine=clamp(cFineDrag.f+(e.clientY-cFineDrag.y)*0.0008,-.08,.08);$('#cFineVal').textContent=(fine*180/Math.PI).toFixed(1)+'°';cKnob.style.transform='rotate('+(fine*180/Math.PI*1.5)+'deg)';draw();});cKnob.addEventListener('pointerup',()=>{cFineDrag=null});}
-$('#cFineL').addEventListener('click', () => { fine = clamp(fine - 0.001745, -0.08, 0.08); $('#cFineVal').textContent = (fine * 180 / Math.PI).toFixed(1) + '°'; draw(); });
-$('#cFineR').addEventListener('click', () => { fine = clamp(fine + 0.001745, -0.08, 0.08); $('#cFineVal').textContent = (fine * 180 / Math.PI).toFixed(1) + '°'; draw(); });
 $('#cLobbySettings').addEventListener('click', openSettings);
 $('#cLobbyNet').addEventListener('click', () => { loadBtDevices(); $('#cNetModal').classList.add('show'); });
 $('#cLobbyReplay').addEventListener('click', openReplay);
