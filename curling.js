@@ -2,7 +2,7 @@
 'use strict';
 const $ = (s) => document.querySelector(s);
 const W = 1000, H = 550;
-const SHEET = { x: 45, y: 165, w: 910, h: 220 };
+const SHEET = { x: 45, y: 110, w: 910, h: 330 };
 const HOUSE = { x: 850, y: 275 };
 const START = { x: 95, y: 275 };
 const R = 11, HOG = 430, RING = 62;
@@ -22,7 +22,7 @@ function newGame(mode) {
   const m = mode || ($('#cMode') ? $('#cMode').value : 'ai');
   C = {
     mode: m, end: 1, maxEnds: 4, score: [0, 0], stones: [], current: 0,
-    throws: [0, 0], hammer: 1, phase: 'aim', angle: 0, power: 0.55, spin: 1,
+    throws: [0, 0], turnShots: 0, hammer: 1, phase: 'aim', angle: 0, power: 0.55, spin: 1,
     history: [], winner: null, sweep: false, lastResult: '',
   };
   startEnd();
@@ -34,8 +34,10 @@ function newGame(mode) {
 function startEnd() {
   C.stones = [];
   C.throws = [0, 0];
+  C.turnShots = 0;
   C.current = 1 - C.hammer;
   C.phase = 'aim';
+  C.live = true;
   C.history = C.history || [];
   updateHud();
 }
@@ -48,15 +50,17 @@ function humanTurn() {
 }
 
 function updateHud() {
-  $('#cRedScore').textContent = C.score[0];
-  $('#cBlueScore').textContent = C.score[1];
+  const live = [0, 0];
+  if (C.live !== false) for (const s of C.stones) if (Math.hypot(s.x - HOUSE.x, s.y - HOUSE.y) <= RING) live[s.team]++;
+  $('#cRedScore').textContent = C.score[0] + live[0];
+  $('#cBlueScore').textContent = C.score[1] + live[1];
   $('#cEnd').textContent = `第 ${C.end} / ${C.maxEnds} 局`;
   let who;
   if (C.mode === 'pvp') who = teamName(C.current);
   else if (C.mode === 'lan-host') who = C.current === 0 ? '你' : '加入者';
   else if (C.mode === 'lan-guest') who = C.current === 1 ? '你' : '房主';
   else who = C.current === 0 ? '你' : 'AI';
-  const left = 4 - C.throws[C.current];
+  const left = 8 - C.throws[C.current];
   $('#cStatus').textContent = C.winner ? `${C.winner === 0 ? '红队' : '蓝队'}获胜` : `${who}· 拉冰壶松手投出 · 本局还剩 ${left} 壶`;
   $('#cPowerStone').style.bottom = (power * 100) + '%';
   $('#cPowerFill').style.height = (power * 100) + '%';
@@ -141,8 +145,12 @@ function step(dt) {
       a.moving = b.moving = true;
     }
   }
-  // out of sheet
-  C.stones = C.stones.filter((s) => s.x > SHEET.x - R && s.x < SHEET.x + SHEET.w + R && s.y > SHEET.y - R && s.y < SHEET.y + SHEET.h + R);
+  // side walls bounce; back lines exit
+  for (const s of C.stones) {
+    if (s.y < SHEET.y + R) { s.y = SHEET.y + R; s.vy = Math.abs(s.vy) * 0.72; }
+    else if (s.y > SHEET.y + SHEET.h - R) { s.y = SHEET.y + SHEET.h - R; s.vy = -Math.abs(s.vy) * 0.72; }
+  }
+  C.stones = C.stones.filter((s) => s.x > SHEET.x - R && s.x < SHEET.x + SHEET.w + R);
 }
 
 function throwStone(a = angle, p = power, sp = spin, force = false) {
@@ -180,8 +188,9 @@ function finishThrow(before, frames, thrown) {
   } else C.lastResult = '';
   C.history.push({ team: C.current, angle, power, spin, before, frames });
   C.throws[C.current]++;
-  if (C.throws[0] >= 4 && C.throws[1] >= 4) { scoreEnd(); return; }
-  C.current = 1 - C.current;
+  C.turnShots++;
+  if (C.throws[0] >= 8 && C.throws[1] >= 8) { scoreEnd(); return; }
+  if (C.turnShots >= 2) { C.current = 1 - C.current; C.turnShots = 0; }
   C.phase = 'aim';
   updateHud();
   if (net.role === 'host') sendNetState();
@@ -200,6 +209,7 @@ function scoreEnd() {
     C.lastResult = `${teamName(best.team)} +${pts}`;
   } else C.lastResult = '本局 0:0';
   C.phase = 'resolving';
+  C.live = false;
   updateHud();
   setTimeout(() => {
     if (C.end >= C.maxEnds) {
@@ -473,7 +483,7 @@ canvas.addEventListener('pointerdown', (e) => {
 const stoneBtn = $('#cPowerStone');
 function setPowerFromEvent(e) {
   const track = $('.c-power-track').getBoundingClientRect();
-  power = clamp(1 - (e.clientY - track.top) / track.height, .08, 1);
+  power = clamp((e.clientY - track.top) / track.height, .08, 1);
   C.power = power; updateHud(); draw();
 }
 stoneBtn.addEventListener('pointerdown', (e) => { stoneBtn.setPointerCapture(e.pointerId); setPowerFromEvent(e); });
