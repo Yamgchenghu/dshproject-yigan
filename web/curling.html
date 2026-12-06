@@ -14,6 +14,10 @@
     <button class="game-card" id="cStart"><b>开始对局</b><small>本机 / AI / LLM</small></button>
     <button class="game-card" id="cLobbyNet"><b>联机</b><small>PeerJS / 蓝牙 / WiFi</small></button>
   </div>
+  <div class="c-seats">
+    <label>红队<select id="cSeat0"><option value="human">玩家</option><option value="local">本地算法</option><option value="llm">LLM</option></select></label>
+    <label>蓝队<select id="cSeat1"><option value="human">玩家</option><option value="local" selected>本地算法</option><option value="llm">LLM</option></select></label>
+  </div>
   <div class="game-select-foot"><button class="ghost" id="cLobbySettings">设置</button><button class="ghost" id="cLobbyBack">返回主菜单</button><button class="ghost" id="cLobbyReplay">回放</button></div></div>
 </div>
 
@@ -38,6 +42,7 @@
     <div class="c-tools">
       <button class="c-spin" id="cSpinL">↶</button>
       <button class="c-spin" id="cSpinR">↷</button>
+      <div class="c-fine"><button id="cFineL">−</button><span id="cFineVal">0.0°</span><button id="cFineR">+</button></div>
       <button class="ghost" id="cSandbox">沙箱</button>
     </div>
     <div class="c-power" id="cPower">
