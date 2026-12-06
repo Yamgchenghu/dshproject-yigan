@@ -44,3 +44,5 @@
 .c-fine .fine-knob{width:28px;height:28px}
 .c-fine .fine-knob i{height:9px;transform-origin:50% 10px}
 @media (max-width:700px){.c-score{position:static;transform:none}}
+#cCueDock{position:absolute;right:4px;top:calc(50% + 4px);transform:translateY(-50%)}
+#cCueDock .cue-track{flex:1}
