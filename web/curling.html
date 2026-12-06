@@ -42,12 +42,16 @@
     <div class="c-tools">
       <button class="c-spin" id="cSpinL">↶</button>
       <button class="c-spin" id="cSpinR">↷</button>
-      <div class="c-fine"><div class="fine-knob" id="cFineKnob" role="slider"><i></i></div><span id="cFineVal">0.0°</span><button id="cFineL">−</button><button id="cFineR">+</button></div>
       <button class="ghost" id="cSandbox">沙箱</button>
     </div>
-    <div class="c-power" id="cPower">
-      <div class="c-power-track"><div class="c-power-fill" id="cPowerFill"></div><div class="c-power-stone" id="cPowerStone"><i></i></div></div>
-      <span>力度</span>
+    <div class="cue-dock" id="cCueDock">
+      <div class="dock-top"><span>微调</span><button id="cFineReset">↺</button></div>
+      <div class="fine-knob" id="cFineKnob" role="slider" tabindex="0"><i></i></div>
+      <div class="cue-track" id="cCueTrack"><div class="cue-fill" id="cCueFill"></div>
+        <div class="cue-stick" id="cCueStick"><span class="cue-tip"></span><span class="cue-shaft"></span><span class="cue-wrap"></span><span class="cue-butt"></span></div>
+      </div>
+      <div class="dock-power"><span>力度</span></div>
+      <div class="dock-hint" id="cFineVal">0.0°</div>
     </div>
   </main>
 </div>
