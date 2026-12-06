@@ -58,3 +58,9 @@
 .c-submode{margin:10px 0 0;text-align:left}
 .c-submode label{display:flex;align-items:center;gap:8px;font-size:11px;color:var(--md-on-surface-variant)}
 .c-submode select{flex:1;height:34px;border-radius:8px;border:1px solid var(--md-outline);background:var(--md-surface-2);color:var(--md-on-surface);padding:0 8px;font-size:11px}
+.c-seat-card{display:flex;flex-direction:column;gap:4px;text-align:left}
+.c-seat-card b{font-size:11px;color:var(--md-primary)}
+.c-seat-card>select{height:32px;border-radius:8px;border:1px solid var(--md-outline);background:var(--md-surface-2);color:var(--md-on-surface);padding:0 7px;font-size:11px}
+.c-seat-extra{display:grid;grid-template-columns:1fr 1fr;gap:4px}
+.c-seat-extra select{height:28px;border-radius:7px;border:1px solid var(--md-outline-variant);background:var(--md-surface-1);color:var(--md-on-surface-variant);padding:0 4px;font-size:9px}
+.c-seat-extra select:disabled{opacity:.4}
