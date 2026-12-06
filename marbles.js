@@ -10,16 +10,19 @@ const canvas = $('#mField'), ctx = canvas.getContext('2d');
 let M = null, power = .55, angle = -Math.PI / 2, replaying = false, last = 0;
 const S = (() => { try { return JSON.parse(localStorage.getItem('yigan.settings.v1') || '{}'); } catch (e) { return {}; } })();
 const TEAM = ['#e05a5a', '#5a9ae0', '#e0b45a', '#8fd08f'];
+const MARBLE_NAMES = ['P1', 'P2', 'P3', 'P4'];
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const clone = (v) => JSON.parse(JSON.stringify(v));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function newGame(mode) {
   const m = mode || ($('#mMode') ? $('#mMode').value : 'ai');
-  M = { mode: m, scores: [0, 0], current: 0, targets: [], shooter: null, phase: 'aim', history: [], winner: null, end: 0 };
-  for (let t = 0; t < 6; t++) {
+  const n = clamp(parseInt(($('#mPlayers') && $('#mPlayers').value) || S.marblePlayers || '2', 10) || 2, 2, 4);
+  S.marblePlayers = n;
+  M = { mode: m, players: n, scores: Array(n).fill(0), current: 0, targets: [], shooter: null, phase: 'aim', history: [], winner: null, end: 0 };
+  for (let t = 0; t < n * 2; t++) {
     const a = Math.random() * Math.PI * 2, rr = Math.random() * (CIRCLE.r - 22);
-    M.targets.push({ x: CIRCLE.x + Math.cos(a) * rr, y: CIRCLE.y + Math.sin(a) * rr, vx: 0, vy: 0, team: t % 2, moving: false });
+    M.targets.push({ x: CIRCLE.x + Math.cos(a) * rr, y: CIRCLE.y + Math.sin(a) * rr, vx: 0, vy: 0, team: t % n, moving: false });
   }
   resetShooter();
   $('#mSettingsModal').classList.remove('show'); $('#mReplayModal').classList.remove('show');
@@ -27,13 +30,14 @@ function newGame(mode) {
   if (M.mode === 'ai' || M.mode === 'llm') aiTurn();
 }
 function resetShooter() {
-  M.shooter = { x: START.x, y: START.y, vx: 0, vy: 0, team: M.current, moving: false };
+  const off = (M.current - (M.players - 1) / 2) * 48;
+  M.shooter = { x: START.x + off, y: START.y, vx: 0, vy: 0, team: M.current, moving: false };
 }
 function humanTurn() { return M && !M.winner && !replaying && (M.mode === 'pvp' || M.current === 0); }
 function updateHud() {
-  $('#mScore').innerHTML = M.scores.map((s, i) => `<span style="color:${TEAM[i]}">P${i + 1}<b style="color:${TEAM[i]}">${s}</b></span>`).join('');
+  $('#mScore').innerHTML = M.scores.map((s, i) => `<span style="color:${TEAM[i]}">${MARBLE_NAMES[i]}<b style="color:${TEAM[i]}">${s}</b></span>`).join('');
   let who = M.mode === 'pvp' ? `P${M.current + 1}` : (M.current === 0 ? '你' : 'AI');
-  $('#mStatus').textContent = M.winner ? `${M.winner === 0 ? '你' : 'AI'}获胜` : `${who}：拖拽瞄准，拉动弹珠松手`;
+  $('#mStatus').textContent = (M.winner !== null && M.winner !== undefined) ? (M.winner === -1 ? '平局' : `${M.winner === 0 ? '你' : MARBLE_NAMES[M.winner]}获胜`) : `${who}：拖拽瞄准，拉动弹珠松手`;
   $('#mPowerStone').style.bottom = (power * 100) + '%';
   $('#mPowerFill').style.height = (power * 100) + '%';
 }
@@ -129,27 +133,30 @@ function finishShot(before, frames) {
   const inside = Math.hypot(sh.x - CIRCLE.x, sh.y - CIRCLE.y) <= CIRCLE.r;
   M.end++;
   if (M.targets.length === 0) {
-    M.winner = M.scores[0] === M.scores[1] ? -1 : (M.scores[0] > M.scores[1] ? 0 : 1);
+    const mx = Math.max(...M.scores);
+    const winners = M.scores.map((x, i) => x === mx ? i : -1).filter((i) => i >= 0);
+    M.winner = winners.length === 1 ? winners[0] : -1;
     M.phase = 'over'; updateHud(); draw(); return;
   }
-  if (!inside) M.current = 1 - M.current;
+  if (!inside) M.current = (M.current + 1) % M.players;
   resetShooter();
   M.phase = 'aim'; updateHud(); draw();
-  if (M.mode === 'ai' || M.mode === 'llm') aiTurn();
+  if ((M.mode === 'ai' || M.mode === 'llm') && M.current !== 0) aiTurn();
 }
 function aiTurn() {
-  if (!M || M.winner || M.phase !== 'aim' || M.current !== 1) return;
+  if (!M || M.winner || M.phase !== 'aim' || M.current === 0) return;
   setTimeout(async () => {
-    if (!M || M.winner || M.phase !== 'aim' || M.current !== 1) return;
+    if (!M || M.winner || M.phase !== 'aim' || M.current === 0) return;
     const t = M.targets.filter((b) => Math.hypot(b.x - CIRCLE.x, b.y - CIRCLE.y) < CIRCLE.r)[0] || M.targets[0];
     let a = t ? Math.atan2(t.y - M.shooter.y, t.x - M.shooter.x) : -Math.PI / 2;
     let p = .55;
-    if (M.mode === 'llm') { const r = await askLLM(); if (r) { a = r.angle; p = r.power; } }
+    if (M.mode === 'llm' && M.current === 1) { const r = await askLLM(); if (r) { a = r.angle; p = r.power; } }
     else {
       const diff = S.difficulty || 'normal';
       const err = diff === 'easy' ? .08 : diff === 'master' ? .015 : .035;
       a += (Math.random() * 2 - 1) * err;
       p = clamp(.45 + Math.hypot((t ? t.x : CIRCLE.x) - M.shooter.x, (t ? t.y : CIRCLE.y) - M.shooter.y) / 900, .4, .95);
+      a = Math.atan2(t.y - M.shooter.y, t.x - M.shooter.x) + (Math.random() * 2 - 1) * err;
     }
     angle = a; power = p; updateHud(); draw();
     setTimeout(() => { if (M && M.phase === 'aim' && M.current === 1) fire(a, p); }, 450);
@@ -181,10 +188,11 @@ function openSettings() {
   const ps = Array.isArray(S.aiProfiles) ? S.aiProfiles : [];
   $('#mProfile').innerHTML = ps.map((p) => `<option value="${p.id}">${p.name || p.id}</option>`).join('') || '<option value="">无配置</option>';
   if (S.marbleMode) $('#mMode').value = S.marbleMode;
+  if (S.marblePlayers) $('#mPlayers').value = String(S.marblePlayers);
   if (S.difficulty) $('#mDifficulty').value = S.difficulty;
   $('#mSettingsModal').classList.add('show');
 }
-function applySettings() { S.marbleMode = $('#mMode').value; S.difficulty = $('#mDifficulty').value; try { localStorage.setItem('yigan.settings.v1', JSON.stringify(S)); } catch (e) {} newGame(S.marbleMode); }
+function applySettings() { S.marbleMode = $('#mMode').value; S.marblePlayers = parseInt($('#mPlayers').value, 10) || 2; S.difficulty = $('#mDifficulty').value; try { localStorage.setItem('yigan.settings.v1', JSON.stringify(S)); } catch (e) {} newGame(S.marbleMode); }
 function openReplay() {
   $('#mReplayList').innerHTML = M.history.map((h, i) => `<div class="m-replay-item"><span>#${i + 1} P${h.team + 1}</span><b>${Math.round(h.power * 100)}% · 出圈 ${h.knocked}</b></div>`).join('') || '<div class="m-replay-item">还没有投弹记录</div>';
   $('#mReplayModal').classList.add('show');
@@ -220,7 +228,11 @@ $('#mSettings').addEventListener('click', openSettings);
 $('#mApply').addEventListener('click', applySettings);
 $('#mReplay').addEventListener('click', openReplay);
 $('#mPlayReplay').addEventListener('click', playReplay);
-$('#mBack').addEventListener('click', () => { location.href = 'index.html'; });
+$('#mBack').addEventListener('click', () => { $('#mLobby').classList.add('show'); });
+$('#mLobbyBack').addEventListener('click', () => { location.href = 'index.html'; });
+$('#mStart').addEventListener('click', () => { $('#mLobby').classList.remove('show'); newGame($('#mMode').value || 'ai'); });
+$('#mLobbySettings').addEventListener('click', openSettings);
+$('#mLobbyReplay').addEventListener('click', openReplay);
 document.querySelectorAll('[data-mclose]').forEach((b) => b.addEventListener('click', () => $('#' + b.dataset.mclose).classList.remove('show')));
 window.addEventListener('resize', () => { draw(); });
 newGame('ai'); draw();
