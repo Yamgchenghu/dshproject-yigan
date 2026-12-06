@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>冰壶对决 · 清台冰壶</title>
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="curling.css">
+</head>
+<body class="curling-body">
+<div id="curlingApp">
+  <header class="c-top">
+    <button class="ghost c-back" id="cBack">← 主菜单</button>
+    <div class="c-score">
+      <span class="c-team red" id="cRedScore">0</span>
+      <span class="c-end" id="cEnd">第 1 局</span>
+      <span class="c-team blue" id="cBlueScore">0</span>
+    </div>
+    <div class="c-top-actions">
+      <button class="ghost" id="cSettings">设置</button>
+      <button class="ghost" id="cReplay">回放</button>
+    </div>
+  </header>
+  <main class="c-main">
+    <canvas id="cSheet" width="1000" height="550"></canvas>
+    <div class="c-status" id="cStatus">拖拽冰面瞄准，滑动右侧力度</div>
+    <div class="c-tools">
+      <button class="c-spin" id="cSpinL">↶</button>
+      <button class="c-spin" id="cSpinR">↷</button>
+      <button class="ghost" id="cSandbox">沙箱</button>
+      <button class="primary" id="cThrow">投壶</button>
+      <button class="ghost" id="cSweep">按住扫冰</button>
+    </div>
+    <div class="c-power" id="cPower">
+      <div class="c-power-track"><div class="c-power-fill" id="cPowerFill"></div><div class="c-power-stone" id="cPowerStone"><i></i></div></div>
+      <span>力度</span>
+    </div>
+  </main>
+</div>
+<div class="overlay" id="cSettingsModal">
+  <div class="modal protocol-modal">
+    <div class="modal-head"><div><div class="eyebrow">CURLING</div><h2>冰壶设置</h2></div><button class="x" data-cclose="cSettingsModal">✕</button></div>
+    <div class="settings-scroll">
+      <div class="field-row"><label class="field"><span>对局</span><select id="cMode"><option value="ai">单人 + 本地算法</option><option value="llm">单人 + LLM</option><option value="pvp">双人同机</option></select></label>
+      <label class="field"><span>难度</span><select id="cDifficulty"><option value="easy">休闲</option><option value="normal">标准</option><option value="master">大师</option></select></label></div>
+      <div class="field-row"><label class="field"><span>LLM 配置</span><select id="cProfile"></select></label></div>
+      <p class="fineprint">4 局，每队 4 壶。共享台球设置中的模型 API；没有 Key 时使用本地算法。</p>
+    </div>
+    <div class="modal-actions"><button class="ghost" data-cclose="cSettingsModal">关闭</button><button class="primary" id="cApply">应用并重开</button></div>
+  </div>
+</div>
+<div class="overlay" id="cReplayModal">
+  <div class="modal protocol-modal"><div class="modal-head"><div><div class="eyebrow">REPLAY</div><h2>冰壶回放</h2></div><button class="x" data-cclose="cReplayModal">✕</button></div><div class="c-replay-list" id="cReplayList"></div><div class="modal-actions"><button class="ghost" data-cclose="cReplayModal">关闭</button><button class="primary" id="cPlayReplay">播放</button></div></div>
+</div>
+<script src="curling.js"></script>
+</body>
+</html>
