@@ -55,3 +55,6 @@
 .c-spin-row .ghost{flex:1;height:30px;border-radius:15px;font-size:10px}
 #cCueDock{position:absolute;right:4px;top:calc(50% + 4px);transform:translateY(-50%);z-index:5}
 @media (max-width:700px){#curlingApp .panel{width:170px}}
+.c-submode{margin:10px 0 0;text-align:left}
+.c-submode label{display:flex;align-items:center;gap:8px;font-size:11px;color:var(--md-on-surface-variant)}
+.c-submode select{flex:1;height:34px;border-radius:8px;border:1px solid var(--md-outline);background:var(--md-surface-2);color:var(--md-on-surface);padding:0 8px;font-size:11px}
