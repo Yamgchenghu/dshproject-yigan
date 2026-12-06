@@ -9,7 +9,7 @@ const R = 11, HOG = 430, RING = 62;
 const RED = '#d9534f', BLUE = '#4f8fd9';
 let ICE_DEC = 100, CURL_ACC = 12;
 const canvas = $('#cSheet'), ctx = canvas.getContext('2d');
-let C = null, raf = 0, last = 0, power = 0.55, angle = 0, spin = 1;
+let C = null, raf = 0, last = 0, power = 0.55, angle = 0, fine = 0, spin = 1;
 let replaying = false;
 let net = { role: '', peer: null, conn: null, code: '', connected: false };
 const S = (() => { try { return JSON.parse(localStorage.getItem('yigan.settings.v1') || '{}'); } catch (e) { return {}; } })();
@@ -20,17 +20,24 @@ function sleep(ms) { return new Promise((r) => setTimeout(r, ms)); }
 
 const MODEL_AVATARS = {deepseek:'avatars/deepseek.png',openai:'avatars/gpt.png',claude:'avatars/claude.png',gemini:'avatars/gemini.png',zhipu:'avatars/glm.png',qwen:'avatars/qwen.png',moonshot:'avatars/kimi.png'};
 function avatarForProfile(p){ if(!p) return ''; const k=String(p.provider||'').toLowerCase(); if(MODEL_AVATARS[k]) return MODEL_AVATARS[k]; const t=(String(p.model||'')+' '+String(p.name||'')).toLowerCase(); for(const [x,v] of Object.entries(MODEL_AVATARS)){ if(t.includes(x)||(x==='openai'&&t.includes('gpt'))||(x==='zhipu'&&t.includes('glm'))||(x==='moonshot'&&t.includes('kimi'))) return v; } if(t.includes('grok')) return 'avatars/grok.png'; return ''; }
-function newGame(mode) {
+function readCurlingSeats() {
+  return [
+    { type: ($('#cSeat0') && $('#cSeat0').value) || 'human' },
+    { type: ($('#cSeat1') && $('#cSeat1').value) || 'local' },
+  ];
+}
+function newGame(mode, seats) {
   const m = mode || ($('#cMode') ? $('#cMode').value : 'ai');
+  const ss = Array.isArray(seats) ? seats : readCurlingSeats();
   C = {
-    mode: m, end: 1, maxEnds: 4, score: [0, 0], stones: [], current: 0,
+    mode: m, seats: ss, end: 1, maxEnds: 4, score: [0, 0], stones: [], current: 0,
     throws: [0, 0], turnShots: 0, hammer: 1, phase: 'aim', angle: 0, power: 0.55, spin: 1,
     history: [], winner: null, sweep: false, lastResult: '',
   };
   startEnd();
   $('#cSettingsModal').classList.remove('show');
   $('#cReplayModal').classList.remove('show');
-  if (m === 'ai' || m === 'llm') aiTurn();
+  if (C.seats && C.seats[C.current] && C.seats[C.current].type !== 'human') aiTurn();
 }
 
 function startEnd() {
@@ -48,7 +55,7 @@ function humanTurn() {
   if (!C || C.winner || replaying) return false;
   if (C.mode === 'lan-host') return C.current === 0 && net.connected;
   if (C.mode === 'lan-guest') return C.current === 1 && net.connected;
-  return C.mode === 'pvp' || C.current === 0;
+  return !C.seats || (C.seats[C.current] && C.seats[C.current].type === 'human');
 }
 
 function updateHud() {
@@ -58,9 +65,9 @@ function updateHud() {
   $('#cBlueScore').textContent = C.score[1] + live[1];
   $('#cEnd').textContent = `第 ${C.end} / ${C.maxEnds} 局`;
   let who;
-  if (C.mode === 'pvp') who = teamName(C.current);
-  else if (C.mode === 'lan-host') who = C.current === 0 ? '你' : '加入者';
+  if (C.mode === 'lan-host') who = C.current === 0 ? '你' : '加入者';
   else if (C.mode === 'lan-guest') who = C.current === 1 ? '你' : '房主';
+  else if (C.seats && C.seats[C.current]) who = C.seats[C.current].type === 'human' ? '你' : 'AI';
   else who = C.current === 0 ? '你' : 'AI';
   const left = 8 - C.throws[C.current];
   $('#cStatus').textContent = C.winner ? `${C.winner === 0 ? '红队' : '蓝队'}获胜` : `${who}· 拉冰壶松手投出 · 本局还剩 ${left} 壶`;
@@ -68,6 +75,19 @@ function updateHud() {
   $('#cPowerFill').style.height = (power * 100) + '%';
   $('#cSpinL').classList.toggle('active', spin < 0);
   $('#cSpinR').classList.toggle('active', spin > 0);
+}
+
+function drawRod() {
+  const a = angle + fine, cx = START.x, cy = START.y;
+  const len = 55 + power * 120;
+  const x1 = cx - Math.cos(a) * (R + 10), y1 = cy - Math.sin(a) * (R + 10);
+  const x2 = cx - Math.cos(a) * (R + 10 + len), y2 = cy - Math.sin(a) * (R + 10 + len);
+  ctx.save(); ctx.lineCap = 'round'; ctx.strokeStyle = '#2a2418'; ctx.lineWidth = 9;
+  ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+  ctx.strokeStyle = '#c8a05c'; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+  ctx.fillStyle = '#e3c173'; ctx.beginPath(); ctx.arc(x2, y2, 4, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
 }
 
 function draw() {
@@ -98,10 +118,11 @@ function draw() {
   ctx.beginPath(); ctx.arc(HOUSE.x, HOUSE.y, 4, 0, Math.PI * 2); ctx.fillStyle = '#fff'; ctx.fill();
   // stones
   for (const s of C.stones) drawStone(s);
+  if (C.phase === 'aim') drawRod();
   // aim
   if (C.phase === 'aim' && humanTurn()) {
     ctx.save(); ctx.setLineDash([8, 8]); ctx.strokeStyle = 'rgba(227,193,115,.9)'; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.moveTo(START.x, START.y); ctx.lineTo(START.x + Math.cos(angle) * 260, START.y + Math.sin(angle) * 260); ctx.stroke(); ctx.restore();
+    ctx.beginPath(); ctx.moveTo(START.x, START.y); ctx.lineTo(START.x + Math.cos(angle + fine) * 260, START.y + Math.sin(angle + fine) * 260); ctx.stroke(); ctx.restore();
   }
 }
 
@@ -155,7 +176,7 @@ function step(dt) {
   C.stones = C.stones.filter((s) => s.x > SHEET.x - R && s.x < SHEET.x + SHEET.w + R);
 }
 
-function throwStone(a = angle, p = power, sp = spin, force = false) {
+function throwStone(a = angle + fine, p = power, sp = spin, force = false) {
   if (!C || C.winner || C.phase !== 'aim' || replaying) return;
   const can = force || humanTurn() || ((C.mode === 'ai' || C.mode === 'llm') && C.current === 1);
   if (!can) return;
@@ -197,7 +218,7 @@ function finishThrow(before, frames, thrown) {
   C.phase = 'aim';
   updateHud();
   if (net.role === 'host') sendNetState();
-  if (C.mode === 'ai' || C.mode === 'llm') aiTurn();
+  if (C.seats && C.seats[C.current] && C.seats[C.current].type !== 'human') aiTurn();
 }
 
 function scoreEnd() {
@@ -223,14 +244,14 @@ function scoreEnd() {
     C.hammer = 1 - C.hammer;
     startEnd();
     if (net.role === 'host') sendNetState();
-    if (C.mode === 'ai' || C.mode === 'llm') aiTurn();
+    if (C.seats && C.seats[C.current] && C.seats[C.current].type !== 'human') aiTurn();
   }, 1100);
 }
 
 function aiTurn() {
-  if (!C || C.winner || C.phase !== 'aim' || C.current !== 1) return;
+  if (!C || C.winner || C.phase !== 'aim' || !C.seats || !C.seats[C.current] || C.seats[C.current].type === 'human') return;
   setTimeout(async () => {
-    if (!C || C.winner || C.phase !== 'aim' || C.current !== 1) return;
+    if (!C || C.winner || C.phase !== 'aim' || !C.seats || !C.seats[C.current] || C.seats[C.current].type === 'human') return;
     let a = 0, p = 0.62, sp = 1;
     const target = C.stones.filter((s) => s.team === 0 && Math.hypot(s.x - HOUSE.x, s.y - HOUSE.y) < RING)[0];
     if (C.mode === 'llm') {
@@ -246,7 +267,7 @@ function aiTurn() {
       p = clamp(((Math.sqrt(2 * ICE_DEC * Math.max(40, dist)) - 180) / 320) + .03, .35, 1);
       sp = Math.random() < .5 ? -1 : 1;
     }
-    angle = a; power = p; spin = sp;
+    angle = a; fine = 0; power = p; spin = sp;
     updateHud(); draw();
     setTimeout(() => { if (C && C.phase === 'aim' && C.current === 1) throwStone(); }, 500);
   }, 700);
@@ -271,7 +292,7 @@ async function askLLM() {
 function sandbox() {
   if (!C || C.winner || C.phase !== 'aim' || !humanTurn()) return;
   const save = clone(C.stones);
-  const s = { x: START.x, y: START.y, vx: Math.cos(angle) * (180 + power * 320), vy: Math.sin(angle) * (180 + power * 320), team: C.current, moving: true, spin };
+  const s = { x: START.x, y: START.y, vx: Math.cos(angle + fine) * (180 + power * 320), vy: Math.sin(angle + fine) * (180 + power * 320), team: C.current, moving: true, spin };
   C.stones.push(s);
   for (let i = 0; i < 900 && C.stones.some((x) => x.moving); i++) step(1 / 120);
   const best = C.stones.filter((x) => Math.hypot(x.x - HOUSE.x, x.y - HOUSE.y) < RING).length;
@@ -293,7 +314,7 @@ function openSettings() {
 function applySettings() {
   S.curlingMode = $('#cMode').value; S.difficulty = $('#cDifficulty').value;
   try { localStorage.setItem('yigan.settings.v1', JSON.stringify(S)); } catch (e) {}
-  newGame(S.curlingMode);
+  newGame($('#cMode').value, readCurlingSeats());
 }
 
 function openReplay() {
@@ -544,6 +565,7 @@ canvas.addEventListener('pointerdown', (e) => {
   const x = (e.clientX - r.left) / r.width * W, y = (e.clientY - r.top) / r.height * H;
   angle = Math.atan2(y - START.y, x - START.x);
   angle = clamp(angle, -1.05, 1.05);
+  fine = 0;
   C.angle = angle; draw();
 });
 const stoneBtn = $('#cPowerStone');
@@ -572,7 +594,9 @@ $('#cReplay').addEventListener('click', openReplay);
 $('#cPlayReplay').addEventListener('click', playReplay);
 $('#cBack').addEventListener('click', () => { $('#cLobby').classList.add('show'); });
 $('#cLobbyBack').addEventListener('click', () => { location.href = 'index.html'; });
-$('#cStart').addEventListener('click', () => { $('#cLobby').classList.remove('show'); newGame($('#cMode').value || 'ai'); });
+$('#cStart').addEventListener('click', () => { $('#cLobby').classList.remove('show'); newGame($('#cMode').value || 'ai', readCurlingSeats()); });
+$('#cFineL').addEventListener('click', () => { fine = clamp(fine - 0.001745, -0.08, 0.08); $('#cFineVal').textContent = (fine * 180 / Math.PI).toFixed(1) + '°'; draw(); });
+$('#cFineR').addEventListener('click', () => { fine = clamp(fine + 0.001745, -0.08, 0.08); $('#cFineVal').textContent = (fine * 180 / Math.PI).toFixed(1) + '°'; draw(); });
 $('#cLobbySettings').addEventListener('click', openSettings);
 $('#cLobbyNet').addEventListener('click', () => { loadBtDevices(); $('#cNetModal').classList.add('show'); });
 $('#cLobbyReplay').addEventListener('click', openReplay);
