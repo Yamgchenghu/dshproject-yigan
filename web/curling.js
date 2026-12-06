@@ -9,6 +9,7 @@ const R = 11, HOG = 430, RING = 62;
 const RED = '#d9534f', BLUE = '#4f8fd9';
 let ICE_DEC = 100, CURL_ACC = 12;
 const canvas = $('#cSheet'), ctx = canvas.getContext('2d');
+let view = { scale: 1, ox: 0, oy: 0, dpr: 1 };
 let C = null, raf = 0, last = 0, power = 0.55, angle = 0, fine = 0, spin = 1;
 let replaying = false;
 let net = { role: '', peer: null, conn: null, code: '', connected: false };
@@ -575,7 +576,7 @@ function startHotspot() {
 canvas.addEventListener('pointerdown', (e) => {
   if (!humanTurn() || C.phase !== 'aim') return;
   const r = canvas.getBoundingClientRect();
-  const x = (e.clientX - r.left) / r.width * W, y = (e.clientY - r.top) / r.height * H;
+  const x = (e.clientX - r.left - view.ox) / view.scale, y = (e.clientY - r.top - view.oy) / view.scale;
   angle = Math.atan2(y - START.y, x - START.x);
   angle = clamp(angle, -1.05, 1.05);
   fine = 0;
@@ -625,8 +626,13 @@ document.querySelectorAll('[data-cclose]').forEach((b) => b.addEventListener('cl
 function resize() {
   const dpr = Math.min(2, window.devicePixelRatio || 1);
   const r = canvas.getBoundingClientRect();
-  canvas.width = Math.round(r.width * dpr); canvas.height = Math.round(r.height * dpr);
-  ctx.setTransform(canvas.width / W, 0, 0, canvas.height / H, 0, 0);
+  canvas.width = Math.max(1, Math.round(r.width * dpr));
+  canvas.height = Math.max(1, Math.round(r.height * dpr));
+  const scale = Math.min(canvas.width / W, canvas.height / H);
+  const ox = (canvas.width - W * scale) / 2;
+  const oy = (canvas.height - H * scale) / 2;
+  view = { scale: scale / dpr, ox: ox / dpr, oy: oy / dpr, dpr };
+  ctx.setTransform(scale, 0, 0, scale, ox, oy);
   draw();
 }
 window.addEventListener('resize', resize);
