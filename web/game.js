@@ -123,6 +123,7 @@ function avatarForProvider(provider, model, name) {
 }
 function avatarForSeat(seat) {
   if (!seat) return '';
+  if (seat.type === 'local') return 'avatars/local.png';
   if (seat.type === 'bot-deepseek') return 'avatars/deepseek.png';
   if (seat.type === 'bot-qwen') return 'avatars/qwen.png';
   if (seat.type === 'ai') {
@@ -131,7 +132,27 @@ function avatarForSeat(seat) {
   }
   return '';
 }
+function avatarTextForSeat(seat) {
+  if (!seat) return 'AI';
+  if (seat.type === 'human') return '你';
+  if (seat.type === 'local') return 'AI';
+  if (seat.type === 'custom') return 'C++';
+  if (seat.type === 'bot-deepseek') return 'DS';
+  if (seat.type === 'bot-minimax') return 'MM';
+  if (seat.type === 'bot-qwen') return 'QW';
+  if (seat.type === 'ai') {
+    const p = getAiProfile(seat.aiId);
+    if (!p) return 'LLM';
+    const short = (PROVIDERS[p.provider] || {}).short;
+    if (short && short !== 'API') return String(short).slice(0, 2).toUpperCase();
+    const name = String(p.name || p.model || 'LLM');
+    const ascii = name.replace(/[^A-Za-z0-9+]/g, '');
+    return (ascii ? ascii.slice(0, 2) : name.slice(0, 1)).toUpperCase();
+  }
+  return 'AI';
+}
 function avatarForValue(value) {
+  if (value === 'local') return 'avatars/local.png';
   if (String(value).startsWith('bot-')) return avatarForSeat({ type: value });
   if (String(value).startsWith('ai:')) return avatarForSeat({ type: 'ai', aiId: String(value).slice(3) });
   return '';
@@ -1029,7 +1050,7 @@ function updateHUD() {
       small = '分';
     }
     return `<div class="pcard ${active ? 'active' : ''} ${isAi ? 'ai' : ''} ${G.winner === i ? 'winner' : ''}">
-      <div class="pava">${avatarForSeat(G.seats[i]) ? `<img src="${avatarForSeat(G.seats[i])}" alt="">` : (isAi ? 'AI' : isLocal ? '你' : (i === 0 ? 'P1' : 'P2'))}</div>
+      <div class="pava">${avatarForSeat(G.seats[i]) ? `<img src="${avatarForSeat(G.seats[i])}" alt="">` : (isAi ? avatarTextForSeat(G.seats[i]) : isLocal ? '你' : (i === 0 ? 'P1' : 'P2'))}</div>
       <div class="pmain">
         <div class="ptop"><b>${esc(p.name)}</b>${tag}</div>
         <div class="pballs">${chips}</div>
@@ -6771,7 +6792,7 @@ function bindReplay() {
    开发者终端 $shell / #root
    仅游戏内控制台，不涉及 Android 系统权限。
    ============================================================ */
-const APP_VERSION = '2.1.4';
+const APP_VERSION = '2.1.5';
 const ROOT_TOTP_SECRET = 'W7C2KZRUDJR5WZ7ZAO6O57OUIAQWJYCS';
 const ROOT_TOTP_PERIOD = 100; // seconds
 const ROOT_UNLOCK_MS = 30 * 60 * 1000;
@@ -7792,7 +7813,7 @@ function anyModalOpen() {
 }
 
 function closeAllModals() {
-  $$('.overlay.show').forEach((el) => { if (el.id !== 'welcome') el.classList.remove('show'); });
+  $$('.overlay.show').forEach((el) => { if (el.id !== 'welcome' && el.id !== 'gameSelect') el.classList.remove('show'); });
 }
 
 function openModal(id) {
@@ -7901,7 +7922,7 @@ function openSeatTypePicker(index) {
   list.innerHTML = seatPickerGroups(index).map((group) => `
     <div class="seat-type-group">
       <div class="seat-type-head">${esc(group.title)}</div>
-      ${group.items.map((it) => { const av = avatarForValue(it.value); return `<button type="button" class="seat-type-item${it.value === cur ? ' active' : ''}${it.disabled ? ' disabled' : ''}" ${it.disabled ? 'disabled' : `data-seat-value="${esc(it.value)}"`}>${av ? `<img class="seat-avatar" src="${av}" alt="">` : '<span class="seat-avatar empty"></span>'}<span>${esc(it.name)}</span><small>${esc(it.sub || '')}</small></button>`; }).join('')}
+      ${group.items.map((it) => { const av = avatarForValue(it.value); return `<button type="button" class="seat-type-item${it.value === cur ? ' active' : ''}${it.disabled ? ' disabled' : ''}" ${it.disabled ? 'disabled' : `data-seat-value="${esc(it.value)}"`}>${av ? `<img class="seat-avatar" src="${av}" alt="">` : `<span class="seat-avatar text">${esc(avatarTextForSeat({ type: it.value.startsWith('ai:') ? 'ai' : it.value, aiId: it.value.startsWith('ai:') ? it.value.slice(3) : '' }))}</span>`}<span>${esc(it.name)}</span><small>${esc(it.sub || '')}</small></button>`; }).join('')}
     </div>`).join('');
   list.querySelectorAll('[data-seat-value]').forEach((b) => {
     b.addEventListener('click', () => {
@@ -8353,7 +8374,8 @@ function returnHome() {
   if (LAN.hostRunning || (G && G.net)) lanLeave();
   closeAllModals();
   $('#overModal').classList.remove('show');
-  showWelcome();
+  $('#welcome').classList.remove('show');
+  $('#gameSelect').classList.add('show');
   updateWelcome();
 }
 
@@ -8421,7 +8443,7 @@ function bindEvents() {
   $$('.overlay').forEach((ov) => {
     ov.addEventListener('click', (e) => {
       if (e.target !== ov) return;
-      if (ov.id === 'welcome' || ov.id === 'overModal') return;
+      if (ov.id === 'welcome' || ov.id === 'gameSelect' || ov.id === 'overModal') return;
       closeModal(ov.id);
     });
   });
@@ -8484,6 +8506,7 @@ function bindEvents() {
   $('#sandboxBtn').addEventListener('click', enterPlayerSandbox);
   $('#welcomeImport').addEventListener('click', importReplayArchive);
   $('#settingsHome').addEventListener('click', returnHome);
+  $('#menuHome').addEventListener('click', returnHome);
   $('#welcomeSettings').addEventListener('click', openSettings);
 
   // settings
