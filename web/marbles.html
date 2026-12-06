@@ -39,6 +39,10 @@
     <div class="panel-foot"><button id="mReplay"><span>▶</span>回放</button><button id="mSandbox"><span>◎</span>沙箱</button></div>
   </aside>
 </div>
+<div class="overlay" id="mOverModal">
+  <div class="modal over"><div class="over-emblem" id="mOverEmblem">🏆</div><div class="eyebrow">MARBLES · GAME</div><h2 id="mOverTitle">VICTORY</h2><p id="mOverSub"></p><div class="over-score" id="mOverScore"></div>
+  <div class="modal-actions"><button class="ghost" id="mOverReplay">回放</button><button class="ghost" id="mOverMenu">返回主菜单</button><button class="primary" id="mOverAgain">再来一局</button></div></div>
+</div>
 <div class="overlay" id="mSettingsModal"><div class="modal protocol-modal"><div class="modal-head"><div><div class="eyebrow">MARBLES</div><h2>打弹子设置</h2></div><button class="x" data-mclose="mSettingsModal">✕</button></div>
   <div class="settings-scroll"><div class="field-row"><label class="field"><span>对手</span><select id="mMode"><option value="ai">单人 + 本地算法</option><option value="llm">单人 + LLM</option><option value="pvp">双人同机</option></select></label><label class="field"><span>人数</span><select id="mPlayers"><option value="2">2 人</option><option value="3">3 人</option><option value="4">4 人</option></select></label><label class="field"><span>思考强度</span><select id="mThink"><option value="none">无</option><option value="low" selected>低</option><option value="high">高</option><option value="max">最高</option></select></label><label class="field"><span>难度</span><select id="mDifficulty"><option value="easy">休闲</option><option value="normal">标准</option><option value="master">大师</option></select></label></div><div class="field-row"><label class="field"><span>LLM 配置</span><span class="profile-pick"><select id="mProfile"></select><img class="model-avatar" id="mProfileAvatar" alt=""></span></label></div><p class="fineprint">每人 3 颗彩头；把圈内弹珠打出圈就赢走。自己的弹珠停在圈内可继续打。</p></div>
   <div class="modal-actions"><button class="ghost" id="mSettingsHome">返回主菜单</button><button class="ghost" data-mclose="mSettingsModal">关闭</button><button class="primary" id="mApply">应用并重开</button></div></div></div>
