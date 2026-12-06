@@ -18,6 +18,8 @@ function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
 function clone(v) { return JSON.parse(JSON.stringify(v)); }
 function sleep(ms) { return new Promise((r) => setTimeout(r, ms)); }
 
+const MODEL_AVATARS = {deepseek:'avatars/deepseek.png',openai:'avatars/gpt.png',claude:'avatars/claude.png',gemini:'avatars/gemini.png',zhipu:'avatars/glm.png',qwen:'avatars/qwen.png',moonshot:'avatars/kimi.png'};
+function avatarForProfile(p){ if(!p) return ''; const k=String(p.provider||'').toLowerCase(); if(MODEL_AVATARS[k]) return MODEL_AVATARS[k]; const t=(String(p.model||'')+' '+String(p.name||'')).toLowerCase(); for(const [x,v] of Object.entries(MODEL_AVATARS)){ if(t.includes(x)||(x==='openai'&&t.includes('gpt'))||(x==='zhipu'&&t.includes('glm'))||(x==='moonshot'&&t.includes('kimi'))) return v; } if(t.includes('grok')) return 'avatars/grok.png'; return ''; }
 function newGame(mode) {
   const m = mode || ($('#cMode') ? $('#cMode').value : 'ai');
   C = {
@@ -283,6 +285,7 @@ function openSettings() {
   const profiles = Array.isArray(S.aiProfiles) ? S.aiProfiles : [];
   $('#cProfile').innerHTML = profiles.map((p) => `<option value="${p.id}">${p.name || p.id}</option>`).join('') || '<option value="">无配置</option>';
   if (S.curlingMode) $('#cMode').value = S.curlingMode;
+  const _ps=Array.isArray(S.aiProfiles)?S.aiProfiles:[]; const _p=_ps[0]; const _av=$('#cProfileAvatar'); if(_av) _av.src=avatarForProfile(_p);
   if (S.difficulty) $('#cDifficulty').value = S.difficulty;
   $('#cSettingsModal').classList.add('show');
 }
@@ -555,6 +558,7 @@ stoneBtn.addEventListener('pointerup', (e) => { if (stoneBtn.hasPointerCapture(e
 $('#cSpinL').addEventListener('click', () => { spin = -1; C.spin = spin; updateHud(); });
 $('#cSpinR').addEventListener('click', () => { spin = 1; C.spin = spin; updateHud(); });
 $('#cSandbox').addEventListener('click', sandbox);
+$('#cProfile').addEventListener('change', () => { const ps=Array.isArray(S.aiProfiles)?S.aiProfiles:[]; const p=ps.find(x=>x.id===$('#cProfile').value); const im=$('#cProfileAvatar'); if(im) im.src=avatarForProfile(p); });
 $('#cNet').addEventListener('click', () => { loadBtDevices(); $('#cNetModal').classList.add('show'); });
 $('#cShellBtn').addEventListener('click', openShell);
 $('#cShellRun').addEventListener('click', runShell);
