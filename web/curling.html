@@ -17,6 +17,8 @@
       <span class="c-team blue" id="cBlueScore">0</span>
     </div>
     <div class="c-top-actions">
+      <button class="ghost" id="cNet">联机</button>
+      <button class="ghost" id="cShellBtn">Shell</button>
       <button class="ghost" id="cSettings">设置</button>
       <button class="ghost" id="cReplay">回放</button>
     </div>
@@ -52,6 +54,26 @@
 <div class="overlay" id="cReplayModal">
   <div class="modal protocol-modal"><div class="modal-head"><div><div class="eyebrow">REPLAY</div><h2>冰壶回放</h2></div><button class="x" data-cclose="cReplayModal">✕</button></div><div class="c-replay-list" id="cReplayList"></div><div class="modal-actions"><button class="ghost" data-cclose="cReplayModal">关闭</button><button class="primary" id="cPlayReplay">播放</button></div></div>
 </div>
+<div class="overlay" id="cNetModal">
+  <div class="modal protocol-modal"><div class="modal-head"><div><div class="eyebrow">LAN</div><h2>冰壶联机</h2></div><button class="x" data-cclose="cNetModal">✕</button></div>
+  <div class="settings-scroll">
+    <div class="field-row"><label class="field"><span>联机方式</span><select id="cNetKind"><option value="peer">PeerJS 配对码</option><option value="bt">蓝牙</option></select></label>
+    <label class="field"><span>蓝牙设备</span><select id="cBtDevice"></select></label></div>
+    <div class="field-row"><label class="field"><span>房间码</span><input id="cRoomCode" maxlength="6" placeholder="PeerJS 房间码"></label></div>
+    <div class="c-net-actions"><button class="primary" id="cHost">创建 / 开房</button><button class="ghost" id="cJoin">加入 / 连接</button></div>
+    <p class="fineprint" id="cNetStatus">同一房间内，房主执红队，加入者执蓝队。需要两端都能访问 PeerJS 云。</p>
+  </div>
+  <div class="modal-actions"><button class="ghost" data-cclose="cNetModal">关闭</button></div></div>
+</div>
+
+<div class="overlay" id="cShellModal">
+  <div class="modal protocol-modal"><div class="modal-head"><div><div class="eyebrow">ROOT / SHELL</div><h2>冰壶 Shell</h2></div><button class="x" data-cclose="cShellModal">✕</button></div>
+  <div class="c-shell" id="cShellLog">输入 help 查看命令。</div>
+  <div class="c-shell-input"><input id="cShellCmd" placeholder="set ice 45 / state / win 1"><button class="primary" id="cShellRun">执行</button></div>
+  <div class="modal-actions"><button class="ghost" data-cclose="cShellModal">关闭</button></div></div>
+</div>
+
+<script src="peerjs.min.js"></script>
 <script src="curling.js"></script>
 </body>
 </html>
