@@ -9,7 +9,18 @@ const R = 9;
 const canvas = $('#mField'), ctx = canvas.getContext('2d');
 let view = { scale: 1, ox: 0, oy: 0, dpr: 1 };
 let M = null, power = .55, angle = -Math.PI / 2, fine = 0, replaying = false, last = 0;
-const S = (() => { try { return JSON.parse(localStorage.getItem('yigan.settings.v1') || '{}'); } catch (e) { return {}; } })();
+function loadSharedSettings() {
+  let raw = '';
+  try { if (window.Android && typeof window.Android.loadPrefs === 'function') raw = window.Android.loadPrefs() || ''; } catch (e) {}
+  if (!raw) { try { raw = localStorage.getItem('yigan.settings.v1') || ''; } catch (e) {} }
+  try { return raw ? JSON.parse(raw) : {}; } catch (e) { return {}; }
+}
+function saveSharedSettings() {
+  const raw = JSON.stringify(S);
+  try { localStorage.setItem('yigan.settings.v1', raw); } catch (e) {}
+  try { if (window.Android && typeof window.Android.savePrefs === 'function') window.Android.savePrefs(raw); } catch (e) {}
+}
+const S = loadSharedSettings();
 const TEAM = ['#e05a5a', '#5a9ae0', '#e0b45a', '#8fd08f'];
 const MARBLE_NAMES = ['P1', 'P2', 'P3', 'P4'];
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -206,7 +217,7 @@ function openSettings() {
   if (S.difficulty) $('#mDifficulty').value = S.difficulty;
   $('#mSettingsModal').classList.add('show');
 }
-function applySettings() { S.marbleMode = $('#mMode').value; S.marblePlayers = parseInt($('#mPlayers').value, 10) || 2; S.difficulty = $('#mDifficulty').value; try { localStorage.setItem('yigan.settings.v1', JSON.stringify(S)); } catch (e) {} newGame(S.marbleMode); }
+function applySettings() { S.marbleMode = $('#mMode').value; S.marblePlayers = parseInt($('#mPlayers').value, 10) || 2; S.difficulty = $('#mDifficulty').value; saveSharedSettings(); newGame(S.marbleMode); }
 function openReplay() {
   $('#mReplayList').innerHTML = M.history.map((h, i) => `<div class="m-replay-item"><span>#${i + 1} P${h.team + 1}</span><b>${Math.round(h.power * 100)}% · 出圈 ${h.knocked}</b></div>`).join('') || '<div class="m-replay-item">还没有投弹记录</div>';
   $('#mReplayModal').classList.add('show');
@@ -267,6 +278,6 @@ function resize() {
   draw();
 }
 window.addEventListener('resize', resize);
+newGame('ai');
 resize();
-newGame('ai'); draw();
 })();
