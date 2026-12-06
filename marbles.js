@@ -3,7 +3,7 @@
 const $ = (s) => document.querySelector(s);
 const W = 1000, H = 550;
 const FIELD = { x: 250, y: 25, w: 500, h: 500 };
-const CIRCLE = { x: 500, y: 275, r: 85 };
+const CIRCLE = { x: 500, y: 275, r: 97.75 };
 const START = { x: 500, y: 505 };
 const R = 9;
 const canvas = $('#mField'), ctx = canvas.getContext('2d');
@@ -176,14 +176,18 @@ function finishShot(before, frames) {
   M.scores[M.current] += outside.length;
   M.history.push({ team: M.current, angle, power, before, frames, knocked: outside.length });
   const inside = Math.hypot(sh.x - CIRCLE.x, sh.y - CIRCLE.y) <= CIRCLE.r;
+  const keepTurn = inside && outside.length > 0;
   M.end++;
+  M.log = M.log || [];
+  M.log.push(`${M.current === 0 ? '你' : 'AI ' + M.current}：打出 ${outside.length} 颗${keepTurn ? '，继续' : '，换人'}`);
+  if (M.log.length > 20) M.log.shift();
   if (M.targets.length === 0) {
     const mx = Math.max(...M.scores);
     const winners = M.scores.map((x, i) => x === mx ? i : -1).filter((i) => i >= 0);
     M.winner = winners.length === 1 ? winners[0] : -1;
     M.phase = 'over'; updateHud(); draw(); showMarblesOver(); if (net.role === 'host') sendNetState(); return;
   }
-  if (!inside) M.current = (M.current + 1) % M.players;
+  if (!keepTurn) M.current = (M.current + 1) % M.players;
   resetShooter();
   M.phase = 'aim'; updateHud(); draw();
   if (net.role === 'host') sendNetState();
