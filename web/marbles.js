@@ -191,7 +191,8 @@ async function askLLM() {
     const profiles = Array.isArray(S.aiProfiles) ? S.aiProfiles : [];
     const profile = profiles.find((x) => x.id === ($('#mProfile') && $('#mProfile').value)) || profiles[0];
     if (!profile || !profile.baseUrl || !profile.model || !profile.apiKey) return null;
-    const body = { model: profile.model, messages: [{ role: 'system', content: '只返回 JSON: {"angle":角度,"power":0到1}' }, { role: 'user', content: JSON.stringify({ circle: [CIRCLE.x, CIRCLE.y, CIRCLE.r], shooter: [M.shooter.x, M.shooter.y], targets: M.targets.map((b) => [Math.round(b.x), Math.round(b.y)]) }) }], temperature: .3, max_tokens: 80 };
+    const thinkLevel = ($('#mThink') && $('#mThink').value) || S.marbleThink || 'low';
+    const body = { model: profile.model, messages: [{ role: 'system', content: '思考强度=' + thinkLevel + '。只返回 JSON: {"angle":角度,"power":0到1}' }, { role: 'user', content: JSON.stringify({ circle: [CIRCLE.x, CIRCLE.y, CIRCLE.r], shooter: [M.shooter.x, M.shooter.y], targets: M.targets.map((b) => [Math.round(b.x), Math.round(b.y)]) }) }], temperature: .3, max_tokens: 80 };
     const res = await fetch(profile.baseUrl.replace(/\/$/, '') + '/chat/completions', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + profile.apiKey }, body: JSON.stringify(body) });
     const data = await res.json(); const text = data.choices?.[0]?.message?.content || '';
     const m = text.match(/\{[\s\S]*\}/); if (!m) return null; const o = JSON.parse(m[0]);
@@ -214,10 +215,11 @@ function openSettings() {
   if (S.marbleMode) $('#mMode').value = S.marbleMode;
   const _ps=Array.isArray(S.aiProfiles)?S.aiProfiles:[]; const _p=_ps[0]; const _av=$('#mProfileAvatar'); if(_av) _av.src=avatarForProfile(_p);
   if (S.marblePlayers) $('#mPlayers').value = String(S.marblePlayers);
+  if (S.marbleThink) $('#mThink').value = S.marbleThink;
   if (S.difficulty) $('#mDifficulty').value = S.difficulty;
   $('#mSettingsModal').classList.add('show');
 }
-function applySettings() { S.marbleMode = $('#mMode').value; S.marblePlayers = parseInt($('#mPlayers').value, 10) || 2; S.difficulty = $('#mDifficulty').value; saveSharedSettings(); newGame(S.marbleMode); }
+function applySettings() { S.marbleMode = $('#mMode').value; S.marblePlayers = parseInt($('#mPlayers').value, 10) || 2; S.difficulty = $('#mDifficulty').value; S.marbleThink = $('#mThink').value; saveSharedSettings(); newGame(S.marbleMode); }
 function openReplay() {
   $('#mReplayList').innerHTML = M.history.map((h, i) => `<div class="m-replay-item"><span>#${i + 1} P${h.team + 1}</span><b>${Math.round(h.power * 100)}% · 出圈 ${h.knocked}</b></div>`).join('') || '<div class="m-replay-item">还没有投弹记录</div>';
   $('#mReplayModal').classList.add('show');
