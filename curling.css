@@ -30,3 +30,6 @@
 .c-shell-input input{flex:1;height:36px;border-radius:8px;border:1px solid #565b54;background:#111411;color:#e6e2da;padding:0 10px;font:12px ui-monospace,monospace}
 
 #cLobby{background:radial-gradient(circle at 50% 35%,#1d271d,#080c08 70%);z-index:90}
+.profile-pick{display:flex;align-items:center;gap:8px}
+.profile-pick select{flex:1}
+.model-avatar{width:36px;height:36px;border-radius:50%;object-fit:cover;background:rgba(227,193,115,.08);flex:0 0 36px}
