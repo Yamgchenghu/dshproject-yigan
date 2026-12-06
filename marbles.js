@@ -35,7 +35,7 @@ function newGame(mode) {
   const n = clamp(parseInt(($('#mPlayers') && $('#mPlayers').value) || S.marblePlayers || '2', 10) || 2, 2, 4);
   S.marblePlayers = n;
   M = { mode: m, players: n, scores: Array(n).fill(0), current: 0, targets: [], shooter: null, phase: 'aim', history: [], winner: null, end: 0, log: [] };
-  for (let t = 0; t < n * 2; t++) {
+  for (let t = 0; t < 9; t++) {
     const a = Math.random() * Math.PI * 2, rr = Math.random() * (CIRCLE.r - 22);
     M.targets.push({ x: CIRCLE.x + Math.cos(a) * rr, y: CIRCLE.y + Math.sin(a) * rr, vx: 0, vy: 0, team: t % n, moving: false });
   }
@@ -176,7 +176,7 @@ function finishShot(before, frames) {
   M.scores[M.current] += outside.length;
   M.history.push({ team: M.current, angle, power, before, frames, knocked: outside.length });
   const inside = Math.hypot(sh.x - CIRCLE.x, sh.y - CIRCLE.y) <= CIRCLE.r;
-  const keepTurn = inside && outside.length > 0;
+  const keepTurn = inside && outside.length > 0 && (M.players === 2 || M.current === 0);
   M.end++;
   M.log = M.log || [];
   M.log.push(`${M.current === 0 ? '你' : 'AI ' + M.current}：打出 ${outside.length} 颗${keepTurn ? '，继续' : '，换人'}`);
@@ -186,6 +186,9 @@ function finishShot(before, frames) {
     const winners = M.scores.map((x, i) => x === mx ? i : -1).filter((i) => i >= 0);
     M.winner = winners.length === 1 ? winners[0] : -1;
     M.phase = 'over'; updateHud(); draw(); showMarblesOver(); if (net.role === 'host') sendNetState(); return;
+  }
+  if (inside) {
+    M.targets.push({ x: sh.x, y: sh.y, vx: 0, vy: 0, team: M.current, moving: false });
   }
   if (!keepTurn) M.current = (M.current + 1) % M.players;
   resetShooter();
