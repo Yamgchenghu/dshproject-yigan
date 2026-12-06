@@ -37,6 +37,8 @@ function renderCurlingSeats() {
     else el.value = id === 'cSeat1' ? 'local' : 'human';
   }
 }
+const CURLING_MODES = { double8: { stones: 8, perTurn: 2 }, single8: { stones: 8, perTurn: 1 }, double32: { stones: 32, perTurn: 2 }, single32: { stones: 32, perTurn: 1 }, single64: { stones: 64, perTurn: 1 } };
+function curlingModeCfg() { const k = ($('#cSubMode') && $('#cSubMode').value) || S.curlingSubMode || 'double8'; return CURLING_MODES[k] || CURLING_MODES.double8; }
 function readCurlingSeats() {
   return [
     curlingSeatValue($('#cSeat0') && $('#cSeat0').value),
@@ -46,8 +48,9 @@ function readCurlingSeats() {
 function newGame(mode, seats) {
   const m = mode || ($('#cMode') ? $('#cMode').value : 'ai');
   const ss = Array.isArray(seats) ? seats : readCurlingSeats();
+  const cfg = curlingModeCfg();
   C = {
-    mode: m, seats: ss, end: 1, maxEnds: 4, score: [0, 0], stones: [], current: 0,
+    mode: m, seats: ss, maxStones: cfg.stones, perTurn: cfg.perTurn, end: 1, maxEnds: 4, score: [0, 0], stones: [], current: 0,
     throws: [0, 0], turnShots: 0, hammer: 1, phase: 'aim', angle: 0, power: 0.55, spin: 1,
     history: [], winner: null, sweep: false, lastResult: '',
   };
@@ -87,7 +90,7 @@ function updateHud() {
   else if (C.mode === 'lan-guest') who = C.current === 1 ? '你' : '房主';
   else if (C.seats && C.seats[C.current]) who = C.seats[C.current].type === 'human' ? '你' : 'AI';
   else who = C.current === 0 ? '你' : 'AI';
-  const left = 8 - C.throws[C.current];
+  const left = (C.maxStones || 8) - C.throws[C.current];
   $('#cStatus').textContent = C.winner ? `${C.winner === 0 ? '红队' : '蓝队'}获胜` : `${who}· 拉冰壶松手投出 · 本局还剩 ${left} 壶`;
   const fill = $('#cCueFill'); if (fill) fill.style.height = (power * 100) + '%';
   const stick = $('#cCueStick'); if (stick) stick.style.transform = `translateY(${-power * 46}px)`;
@@ -231,8 +234,8 @@ function finishThrow(before, frames, thrown) {
   C.history.push({ team: C.current, angle, power, spin, before, frames });
   C.throws[C.current]++;
   C.turnShots++;
-  if (C.throws[0] >= 8 && C.throws[1] >= 8) { scoreEnd(); return; }
-  if (C.turnShots >= 2) { C.current = 1 - C.current; C.turnShots = 0; }
+  if (C.throws[0] >= (C.maxStones || 8) && C.throws[1] >= (C.maxStones || 8)) { scoreEnd(); return; }
+  if (C.turnShots >= (C.perTurn || 2)) { C.current = 1 - C.current; C.turnShots = 0; }
   C.phase = 'aim';
   updateHud();
   if (net.role === 'host') sendNetState();
@@ -320,6 +323,7 @@ function openSettings() {
   const profiles = Array.isArray(S.aiProfiles) ? S.aiProfiles : [];
   $('#cProfile').innerHTML = profiles.map((p) => `<option value="${p.id}">${p.name || p.id}</option>`).join('') || '<option value="">无配置</option>';
   if (S.curlingMode) $('#cMode').value = S.curlingMode;
+  if (S.curlingSubMode && $('#cSubMode')) $('#cSubMode').value = S.curlingSubMode;
   const _ps=Array.isArray(S.aiProfiles)?S.aiProfiles:[]; const _p=_ps[0]; const _av=$('#cProfileAvatar'); if(_av) _av.src=avatarForProfile(_p);
   if (S.difficulty) $('#cDifficulty').value = S.difficulty;
   $('#cSettingsModal').classList.add('show');
@@ -614,7 +618,7 @@ $('#cReplay').addEventListener('click', openReplay);
 $('#cPlayReplay').addEventListener('click', playReplay);
 $('#cBack').addEventListener('click', () => { $('#cLobby').classList.add('show'); });
 $('#cLobbyBack').addEventListener('click', () => { location.href = 'index.html'; });
-$('#cStart').addEventListener('click', () => { $('#cLobby').classList.remove('show'); newGame($('#cMode').value || 'ai', readCurlingSeats()); });
+$('#cStart').addEventListener('click', () => { const sm=$('#cSubMode').value; S.curlingSubMode=sm; try{localStorage.setItem('yigan.settings.v1',JSON.stringify(S));}catch(e){} $('#cLobby').classList.remove('show'); newGame($('#cMode').value || 'ai', readCurlingSeats()); });
 let cFineDrag=null;
 const cKnob=$('#cFineKnob');
 if(cKnob){cKnob.addEventListener('pointerdown',(e)=>{cFineDrag={id:e.pointerId,y:e.clientY,f:fine};try{cKnob.setPointerCapture(e.pointerId)}catch(err){};e.preventDefault();});cKnob.addEventListener('pointermove',(e)=>{if(!cFineDrag||e.pointerId!==cFineDrag.id)return;fine=clamp(cFineDrag.f+(e.clientY-cFineDrag.y)*0.0008,-.08,.08);$('#cFineVal').textContent=(fine*180/Math.PI).toFixed(1)+'°';cKnob.style.transform='rotate('+(fine*180/Math.PI*1.5)+'deg)';draw();});cKnob.addEventListener('pointerup',()=>{cFineDrag=null});}
