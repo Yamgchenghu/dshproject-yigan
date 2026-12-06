@@ -15,6 +15,8 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const clone = (v) => JSON.parse(JSON.stringify(v));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+const MODEL_AVATARS = {deepseek:'avatars/deepseek.png',openai:'avatars/gpt.png',claude:'avatars/claude.png',gemini:'avatars/gemini.png',zhipu:'avatars/glm.png',qwen:'avatars/qwen.png',moonshot:'avatars/kimi.png'};
+function avatarForProfile(p){ if(!p) return ''; const k=String(p.provider||'').toLowerCase(); if(MODEL_AVATARS[k]) return MODEL_AVATARS[k]; const t=(String(p.model||'')+' '+String(p.name||'')).toLowerCase(); for(const [x,v] of Object.entries(MODEL_AVATARS)){ if(t.includes(x)||(x==='openai'&&t.includes('gpt'))||(x==='zhipu'&&t.includes('glm'))||(x==='moonshot'&&t.includes('kimi'))) return v; } if(t.includes('grok')) return 'avatars/grok.png'; return ''; }
 function newGame(mode) {
   const m = mode || ($('#mMode') ? $('#mMode').value : 'ai');
   const n = clamp(parseInt(($('#mPlayers') && $('#mPlayers').value) || S.marblePlayers || '2', 10) || 2, 2, 4);
@@ -188,6 +190,7 @@ function openSettings() {
   const ps = Array.isArray(S.aiProfiles) ? S.aiProfiles : [];
   $('#mProfile').innerHTML = ps.map((p) => `<option value="${p.id}">${p.name || p.id}</option>`).join('') || '<option value="">无配置</option>';
   if (S.marbleMode) $('#mMode').value = S.marbleMode;
+  const _ps=Array.isArray(S.aiProfiles)?S.aiProfiles:[]; const _p=_ps[0]; const _av=$('#mProfileAvatar'); if(_av) _av.src=avatarForProfile(_p);
   if (S.marblePlayers) $('#mPlayers').value = String(S.marblePlayers);
   if (S.difficulty) $('#mDifficulty').value = S.difficulty;
   $('#mSettingsModal').classList.add('show');
@@ -223,6 +226,7 @@ function setPower(e) { const t = $('.m-power-track').getBoundingClientRect(); po
 pstone.addEventListener('pointerdown', (e) => { pstone.setPointerCapture(e.pointerId); setPower(e); });
 pstone.addEventListener('pointermove', (e) => { if (pstone.hasPointerCapture(e.pointerId)) setPower(e); });
 pstone.addEventListener('pointerup', (e) => { if (pstone.hasPointerCapture(e.pointerId)) { setPower(e); if (M && M.phase === 'aim' && humanTurn()) fire(); } });
+$('#mProfile').addEventListener('change', () => { const ps=Array.isArray(S.aiProfiles)?S.aiProfiles:[]; const p=ps.find(x=>x.id===$('#mProfile').value); const im=$('#mProfileAvatar'); if(im) im.src=avatarForProfile(p); });
 $('#mSandbox').addEventListener('click', sandbox);
 $('#mSettings').addEventListener('click', openSettings);
 $('#mApply').addEventListener('click', applySettings);
