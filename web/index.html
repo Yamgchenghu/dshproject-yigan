@@ -114,7 +114,7 @@
 </div>
 
 <!-- 欢迎页 -->
-<div class="overlay show" id="welcome">
+<div class="overlay" id="welcome">
   <div class="welcome-card">
     <div class="welcome-glow"></div>
     <div class="eyebrow">PHYSICS POOL · DSH</div>
@@ -180,6 +180,7 @@
       <button id="menuLan"><span>⇄</span><b>多人联机</b><small>选择联机协议</small></button>
       <button id="menuReplay" hidden><span>▶</span><b>回放</b><small>最近的对局</small></button>
       <button id="menuTerm" hidden><span>$</span><b>开发者终端</b><small>$shell · #root</small></button>
+      <button id="menuHome"><span>⌂</span><b>返回主菜单</b><small>回到游戏选择</small></button>
       <button id="menuExit"><span>⏻</span><b>退出游戏</b><small>关闭 App</small></button>
     </div>
   </div>
@@ -275,7 +276,7 @@
         <h3>关于</h3>
         <div class="about-row">
           <span>一杆清台</span>
-          <button type="button" id="versionTap" title="连续点击 7 次开启开发者模式">v2.1.4</button>
+          <button type="button" id="versionTap" title="连续点击 7 次开启开发者模式">v2.1.5</button>
           <span id="devState">开发者模式未开启</span>
         </div>
         <button type="button" id="devOpenTerm" class="ghost dev-open" hidden>打开 $shell</button>
@@ -283,7 +284,7 @@
       <p class="fineprint">模型分配在主菜单完成。大模型只负责从合法候选中选杆，几何计算由本地引擎完成。</p>
     </div>
     <div class="modal-actions">
-      <button class="ghost" id="settingsHome">返回主页</button>
+      <button class="ghost" id="settingsHome">返回主菜单</button>
       <button class="ghost" data-close="settingsModal">取消</button>
       <button class="primary" id="saveSettings">保存并返回</button>
     </div>
