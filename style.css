@@ -1002,3 +1002,22 @@ body{font-family:system-ui,"Noto Sans SC","Roboto",sans-serif;color:var(--md-on-
 .seat-type-head{font-size:10px;font-weight:600;letter-spacing:.08em;color:var(--md-primary);padding:10px 16px 4px}
 .seat-type-item.disabled{opacity:.38}
 .seat-type-item.disabled small{color:var(--md-on-surface-variant)}
+
+.game-select{background:radial-gradient(circle at 50% 35%,#1d271d,#080c08 70%);z-index:80}
+.game-select-card{width:min(680px,92vw);background:var(--md-surface-1);border:1px solid var(--md-outline-variant);border-radius:28px;padding:28px 30px 22px;text-align:center}
+.game-select-card h1{font-size:34px;margin:2px 0 6px;font-weight:650;color:var(--md-on-surface)}
+.game-select-card p{font-size:12px;color:var(--md-on-surface-variant);margin:0 0 18px}
+.game-cards{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.game-card{min-height:118px;border-radius:20px;border:1px solid var(--md-outline);background:var(--md-surface-2);color:var(--md-on-surface);text-align:left;padding:18px;display:flex;flex-direction:column;justify-content:flex-end;gap:6px}
+.game-card b{font-size:22px;color:var(--md-primary)}
+.game-card small{font-size:10px;color:var(--md-on-surface-variant)}
+.game-card:active{background:var(--md-primary-container)}
+.game-select-foot{margin-top:14px;display:flex;justify-content:center}
+@media (max-width:620px){.game-cards{grid-template-columns:1fr}.game-select-card{h1{font-size:26px}}}
+.welcome-main-actions{grid-template-columns:1.4fr 1fr 1.2fr}
+.more-modal{width:min(640px,94vw)}
+.more-modal .settings-scroll{padding:4px 20px 10px}
+.more-modal .welcome-block{margin:12px 0}
+.more-actions{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:14px 0 4px}
+.more-actions .ghost{height:36px;border-radius:18px;font-size:11px}
+@media (max-width:620px){.more-actions{grid-template-columns:1fr 1fr}.welcome-main-actions{grid-template-columns:1fr 1fr}.welcome-main-actions #startGame{grid-column:1/-1}}
