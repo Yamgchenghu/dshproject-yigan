@@ -159,6 +159,7 @@ function throwStone(a = angle, p = power, sp = spin, force = false) {
   if (!can) return;
   if (C.mode === 'lan-guest' && !force) {
     if (net.code === 'BT') { btCall({ type: 'throw', angle: a, power: p, spin: sp }, 4000).catch(() => {}); }
+    else if (net.code === 'WIFI') { wifiPost({ type: 'throw', angle: a, power: p, spin: sp }, 4000).catch(() => {}); }
     else netSend({ type: 'request', angle: a, power: p, spin: sp });
     C.phase = 'waiting'; updateHud(); return;
   }
@@ -339,6 +340,7 @@ function netSend(obj) {
 function netStatus(msg, bad) { const el = $('#cNetStatus'); if (el) { el.textContent = msg; el.style.color = bad ? '#ffb4ab' : ''; } }
 function hostRoom() {
   if ($('#cNetKind') && $('#cNetKind').value === 'bt') { btHostCurl(); return; }
+  if ($('#cNetKind') && $('#cNetKind').value === 'wifi') { wifiHost(); return; }
   const code = ($('#cRoomCode').value || '').trim() || String(Math.floor(1000 + Math.random() * 9000));
   if (!window.Peer) { netStatus('当前环境不支持 PeerJS', true); return; }
   if (net.peer) { try { net.peer.destroy(); } catch (e) {} }
@@ -363,6 +365,7 @@ function hostRoom() {
 }
 function joinRoom() {
   if ($('#cNetKind') && $('#cNetKind').value === 'bt') { btJoinCurl(); return; }
+  if ($('#cNetKind') && $('#cNetKind').value === 'wifi') { wifiJoin(); return; }
   const code = ($('#cRoomCode').value || '').trim();
   if (!code) { netStatus('先输入房间码', true); return; }
   if (!window.Peer) { netStatus('当前环境不支持 PeerJS', true); return; }
@@ -383,6 +386,12 @@ function joinRoom() {
 }
 
 const btPending = new Map(); let btSeq = 0;
+const wifiPending = new Map(); let wifiSeq = 0;
+window.__nativeHttpResult = function (id, status, b64) {
+  const p = wifiPending.get(id); if (!p) return; wifiPending.delete(id); clearTimeout(p.timer);
+  let text = ''; try { const bin = atob(b64 || ''); const bytes = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i); text = new TextDecoder().decode(bytes); } catch (e) {}
+  p.resolve({ status, text });
+};
 window.__nativeBtResult = function (id, body) {
   const p = btPending.get(id); if (!p) return; btPending.delete(id); clearTimeout(p.timer);
   try { p.resolve(JSON.parse(body || '{}')); } catch (e) { p.reject(e); }
@@ -471,6 +480,60 @@ function runShell() {
   else shellLine('未知命令：' + cmd, true);
 }
 
+function wifiPost(body, timeout = 4000) {
+  return new Promise((resolve, reject) => {
+    if (!window.Android || typeof window.Android.httpPost !== 'function') { reject(new Error('WiFi 接口不可用')); return; }
+    const ip = ($('#cWifiIp') && $('#cWifiIp').value || '').trim();
+    if (!ip) { reject(new Error('先填房主 IP')); return; }
+    const id = 'cw' + (++wifiSeq) + Date.now().toString(36);
+    const timer = setTimeout(() => { wifiPending.delete(id); reject(new Error('WiFi 超时')); }, timeout);
+    wifiPending.set(id, { resolve, reject, timer });
+    try { window.Android.httpPost(id, 'http://' + ip + ':8766/', 'Content-Type: application/json', JSON.stringify(body)); }
+    catch (e) { clearTimeout(timer); wifiPending.delete(id); reject(e); }
+  });
+}
+function wifiHost() {
+  if (!window.Android || typeof window.Android.lanStart !== 'function') { netStatus('当前环境不支持 WiFi 开服', true); return; }
+  let r = {}; try { r = JSON.parse(window.Android.lanStart(8766)); } catch (e) { r = { ok: false, error: String(e) }; }
+  if (!r.ok) { netStatus('WiFi 开服失败：' + (r.error || '未知'), true); return; }
+  net = { role: 'host', peer: null, conn: null, code: 'WIFI', connected: true, ip: r.ip || '', port: r.port || 8766 };
+  newGame('lan-host');
+  netStatus('WiFi 房主已开：' + (r.ip || '本机 IP') + ':' + (r.port || 8766));
+  wifiHostLoop();
+}
+function wifiReply(id, obj) { try { window.Android.lanReply(id, JSON.stringify(obj)); } catch (e) {} }
+function wifiHostLoop() {
+  if (!net || net.role !== 'host' || net.code !== 'WIFI') return;
+  let reqs = []; try { reqs = JSON.parse(window.Android.lanPoll ? window.Android.lanPoll() : '[]'); } catch (e) {}
+  for (const req of reqs || []) {
+    let body = {}; try { body = JSON.parse(req.body || '{}'); } catch (e) {}
+    if (body.type === 'state') wifiReply(req.id, { ok: true, state: snapshotC() });
+    else if (body.type === 'throw') {
+      if (C && C.phase === 'aim' && C.current === 1) { throwStone(Number(body.angle), Number(body.power), body.spin < 0 ? -1 : 1, true); wifiReply(req.id, { ok: true }); }
+      else wifiReply(req.id, { ok: false, error: '还没轮到加入者' });
+    } else if (body.type === 'getReplay') wifiReply(req.id, { ok: true, history: C.history });
+    else wifiReply(req.id, { ok: false });
+  }
+  setTimeout(wifiHostLoop, 120);
+}
+function wifiJoin() {
+  if (!window.Android || typeof window.Android.httpPost !== 'function') { netStatus('当前环境不支持 WiFi 联机', true); return; }
+  if (!$('#cWifiIp').value.trim()) { netStatus('先填房主 IP', true); return; }
+  net = { role: 'guest', peer: null, conn: null, code: 'WIFI', connected: true };
+  netStatus('正在通过 WiFi 连接房主…');
+  wifiGuestPoll();
+}
+async function wifiGuestPoll() {
+  if (!net || net.role !== 'guest' || net.code !== 'WIFI') return;
+  try { const r = await wifiPost({ type: 'state' }, 2500); if (r.text) { const d = JSON.parse(r.text); if (d.state) applyNetState(d.state); } } catch (e) {}
+  if (net && net.role === 'guest' && net.code === 'WIFI') setTimeout(wifiGuestPoll, 450);
+}
+function startHotspot() {
+  if (!window.Android || typeof window.Android.startLocalOnlyHotspot !== 'function') { netStatus('当前环境不支持安卓热点', true); return; }
+  try { const r = JSON.parse(window.Android.startLocalOnlyHotspot()); netStatus(r.ok ? '热点已开启：' + (r.ssid || '') + ' / ' + (r.password || '') : '热点失败：' + (r.error || ''), !r.ok); }
+  catch (e) { netStatus('热点失败：' + e.message, true); }
+}
+
 // input
 canvas.addEventListener('pointerdown', (e) => {
   if (!humanTurn() || C.phase !== 'aim') return;
@@ -497,12 +560,18 @@ $('#cShellBtn').addEventListener('click', openShell);
 $('#cShellRun').addEventListener('click', runShell);
 $('#cShellCmd').addEventListener('keydown', (e) => { if (e.key === 'Enter') runShell(); });
 $('#cHost').addEventListener('click', hostRoom);
+$('#cHotspot').addEventListener('click', startHotspot);
 $('#cJoin').addEventListener('click', joinRoom);
 $('#cSettings').addEventListener('click', openSettings);
 $('#cApply').addEventListener('click', applySettings);
 $('#cReplay').addEventListener('click', openReplay);
 $('#cPlayReplay').addEventListener('click', playReplay);
-$('#cBack').addEventListener('click', () => { location.href = 'index.html'; });
+$('#cBack').addEventListener('click', () => { $('#cLobby').classList.add('show'); });
+$('#cLobbyBack').addEventListener('click', () => { location.href = 'index.html'; });
+$('#cStart').addEventListener('click', () => { $('#cLobby').classList.remove('show'); newGame($('#cMode').value || 'ai'); });
+$('#cLobbySettings').addEventListener('click', openSettings);
+$('#cLobbyNet').addEventListener('click', () => { loadBtDevices(); $('#cNetModal').classList.add('show'); });
+$('#cLobbyReplay').addEventListener('click', openReplay);
 document.querySelectorAll('[data-cclose]').forEach((b) => b.addEventListener('click', () => $('#' + b.dataset.cclose).classList.remove('show')));
 
 function resize() {
