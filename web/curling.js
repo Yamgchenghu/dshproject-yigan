@@ -311,6 +311,17 @@ function finishThrow(before, frames, thrown) {
   if (C.seats && C.seats[C.current] && C.seats[C.current].type !== 'human') aiTurn();
 }
 
+function showCurlOver() {
+  if (!C || (C.winner !== 0 && C.winner !== 1 && C.winner !== -1)) return;
+  const local = C.mode === 'lan-guest' ? 1 : 0;
+  const win = C.winner === -1 ? '' : (C.winner === local ? 'VICTORY' : 'LOSE');
+  $('#cOverTitle').textContent = C.winner === -1 ? 'DRAW' : win;
+  $('#cOverEmblem').textContent = C.winner === -1 ? '🤝' : (C.winner === local ? '🏆' : '🪨');
+  $('#cOverSub').textContent = C.winner === -1 ? '平局' : (C.winner === local ? '你赢了' : '你输了');
+  $('#cOverScore').textContent = `${C.score[0]} : ${C.score[1]}`;
+  $('#cOverModal').classList.add('show');
+}
+
 function scoreEnd() {
   const pts = [0, 0];
   for (const s of C.stones) pts[s.team] += housePoints(Math.hypot(s.x - HOUSE.x, s.y - HOUSE.y));
@@ -323,7 +334,7 @@ function scoreEnd() {
   setTimeout(() => {
     if (C.end >= C.maxEnds) {
       C.winner = C.score[0] === C.score[1] ? -1 : (C.score[0] > C.score[1] ? 0 : 1);
-      C.phase = 'over'; updateHud(); draw(); if (net.role === 'host') sendNetState(); return;
+      C.phase = 'over'; updateHud(); draw(); if (net.role === 'host') sendNetState(); showCurlOver(); return;
     }
     C.end++;
     C.hammer = 1 - C.hammer;
@@ -715,6 +726,9 @@ if(cKnob){cKnob.addEventListener('pointerdown',(e)=>{cFineDrag={id:e.pointerId,y
 $('#cLobbySettings').addEventListener('click', openSettings);
 $('#cLobbyNet').addEventListener('click', () => { loadBtDevices(); $('#cNetModal').classList.add('show'); });
 $('#cLobbyReplay').addEventListener('click', openReplay);
+$('#cOverAgain').addEventListener('click', () => { $('#cOverModal').classList.remove('show'); newGame($('#cMode').value || 'ai', readCurlingSeats()); });
+$('#cOverMenu').addEventListener('click', () => { location.href = 'index.html'; });
+$('#cOverReplay').addEventListener('click', () => { $('#cOverModal').classList.remove('show'); openReplay(); });
 document.querySelectorAll('[data-cclose]').forEach((b) => b.addEventListener('click', () => $('#' + b.dataset.cclose).classList.remove('show')));
 
 function resize() {
