@@ -106,6 +106,7 @@ const AVATAR_BY_PROVIDER = {
   zhipu: 'avatars/glm.png',
   qwen: 'avatars/qwen.png',
   moonshot: 'avatars/kimi.png',
+  minimax: 'avatars/minimax.png',
 };
 function avatarForProvider(provider, model, name) {
   const key = String(provider || '').toLowerCase();
@@ -119,6 +120,7 @@ function avatarForProvider(provider, model, name) {
   if (text.includes('glm') || text.includes('智谱')) return 'avatars/glm.png';
   if (text.includes('kimi') || text.includes('moonshot')) return 'avatars/kimi.png';
   if (text.includes('grok')) return 'avatars/grok.png';
+  if (text.includes('minimax')) return 'avatars/minimax.png';
   return '';
 }
 function avatarForSeat(seat) {
@@ -126,6 +128,7 @@ function avatarForSeat(seat) {
   if (seat.type === 'local') return 'avatars/local.png';
   if (seat.type === 'bot-deepseek') return 'avatars/deepseek.png';
   if (seat.type === 'bot-qwen') return 'avatars/qwen.png';
+  if (seat.type === 'bot-minimax') return 'avatars/minimax.png';
   if (seat.type === 'ai') {
     const p = getAiProfile(seat.aiId);
     if (p) return avatarForProvider(p.provider, p.model, p.name);
