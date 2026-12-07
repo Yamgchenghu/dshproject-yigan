@@ -10,8 +10,15 @@ const htmlPath = path.join(root, 'web', 'index.html');
 const cssPath = path.join(root, 'web', 'style.css');
 
 let game = fs.readFileSync(gamePath, 'utf8');
-const crlf = (s) => s.replace(/\r?\n/g, '\r\n');
-const snippet = (name) => crlf(fs.readFileSync(path.join(__dirname, 'snippets', name), 'utf8')).replace(/\r\n$/, '');
+
+// 换行自适应：上游 2.1.11 起 game.js 改成裸 LF（之前是 CRLF）。
+// 所有锚点都用 NL 拼，片段也统一转成 NL，否则 indexOf 一律找不到。
+const NL = game.includes('\r\n') ? '\r\n' : '\n';
+const toNL = (s) => s.replace(/\r?\n/g, NL);
+const snippet = (name) => {
+  const s = toNL(fs.readFileSync(path.join(__dirname, 'snippets', name), 'utf8'));
+  return s.endsWith(NL) ? s.slice(0, -NL.length) : s;
+};
 
 function findBlock(src, header) {
   const start = src.indexOf(header);
@@ -39,8 +46,8 @@ function replaceFunction(src, header, body) {
 }
 
 /* ---------- 1. 能力检测层 ---------- */
-const CAPS_START = '\r\n/* ---------------- 平台能力检测（APK / EXE / 浏览器） ---------------- */';
-const CAPS_END = '\r\nfunction lanClientName(id) {';
+const CAPS_START = NL + '/* ---------------- 平台能力检测（APK / EXE / 浏览器） ---------------- */';
+const CAPS_END = NL + 'function lanClientName(id) {';
 let capsStart = game.indexOf(CAPS_START);
 if (capsStart >= 0) {
   const endIdx = game.indexOf(CAPS_END, capsStart);
@@ -48,13 +55,13 @@ if (capsStart >= 0) {
   game = game.slice(0, capsStart) + game.slice(endIdx);
 }
 if (!game.includes(CAPS_END)) throw new Error('未找到 lanClientName 锚点');
-game = game.replace(CAPS_END, CAPS_START + '\r\n' + snippet('caps.js') + '\r\n' + CAPS_END.slice(2));
+game = game.replace(CAPS_END, CAPS_START + NL + snippet('caps.js') + NL + CAPS_END.slice(NL.length));
 
 /* ---------- 2. 协议选择弹窗 ---------- */
 const protoSrc = snippet('protocol.js');
 const protoSplit = protoSrc.indexOf('function chooseProtocol(p) {');
 if (protoSplit < 0) throw new Error('protocol.js 缺少 chooseProtocol');
-game = replaceFunction(game, 'function openProtocolModal() {', protoSrc.slice(0, protoSplit).replace(/\r\n+$/, '') + '\r\n');
+game = replaceFunction(game, 'function openProtocolModal() {', protoSrc.slice(0, protoSplit).replace(/\r\n+$/, '') + NL);
 game = replaceFunction(game, 'function chooseProtocol(p) {', protoSrc.slice(protoSplit).replace(/\n+$/, '\n'));
 
 /* ---------- 2b. ADB 隧道（覆盖上游 APK 版实现，改用 adb forward/reverse） ---------- */
@@ -128,30 +135,10 @@ const exportBlock = [
   '  adbBridge, openAdbModal, refreshAdbStatus, adbJoin, adbStart,',
   // 运行时版本号：自测/诊断从这里取，避免在 C# 里硬编码上游版本
   '  get __appVersion() { return APP_VERSION; }, get __netVersion() { return LAN_NET_VERSION; },',
-].join('\r\n');
+].join(NL);
 // 先移除旧导出块，保证幂等
 game = game.replace(/\r?\n  CAPS, PROTOCOLS, PLATFORM[\s\S]*?\n\};/g, '\n};');
-game = game.replace(EXPORT_ANCHOR, EXPORT_ANCHOR + '\r\n' + exportBlock);
-
-/* ---------- 内置 C++ 算法：不接 API key 也能玩 ---------- */
-{
-  const snip = path.join(__dirname, 'snippets', 'builtin-algo-autoload.js');
-  if (fs.existsSync(snip)) {
-    const code = fs.readFileSync(snip, 'utf8').trim();
-    // 挂在 IIFE 末尾之前，保证 __billiards 已导出、DOM 已就绪
-    const TAIL = '\r\n})();';
-    const lastTail = game.lastIndexOf(TAIL);
-    if (lastTail > 0 && !game.includes('__builtinAlgoReady')) {
-      game = game.slice(0, lastTail) + '\r\n' + code + '\r\n' + game.slice(lastTail);
-      console.log('game.js: 内置算法自动加载已注入');
-    } else if (game.includes('__builtinAlgoReady')) {
-      console.log('game.js: 内置算法已存在，跳过');
-    } else {
-      console.log('warn: 未找到 IIFE 结尾，内置算法未注入');
-    }
-  }
-}
-
+game = game.replace(EXPORT_ANCHOR, EXPORT_ANCHOR + NL + exportBlock);
 fs.writeFileSync(gamePath, game, 'utf8');
 console.log('game.js patched');
 
@@ -198,7 +185,7 @@ console.log('game.js patched');
 
 /* ---------- HTML ---------- */
 let html = fs.readFileSync(htmlPath, 'utf8');
-const nl = html.includes('\r\n') ? '\r\n' : '\n';
+const nl = html.includes(NL) ? NL : '\n';
 const setAttr = (needle, replacement, label) => {
   if (html.includes(replacement)) return;
   if (!html.includes(needle)) throw new Error('index.html 未找到：' + label);
@@ -242,7 +229,7 @@ console.log('index.html patched');
 /* ---------- CSS ---------- */
 let css = fs.readFileSync(cssPath, 'utf8');
 if (!css.includes('.lan-usb-info')) {
-  const cnl = css.includes('\r\n') ? '\r\n' : '\n';
+  const cnl = css.includes(NL) ? NL : '\n';
   const anchor = '.protocol-note{padding:8px 18px 14px;font-size:8px;color:#71857a;line-height:1.4}';
   if (!css.includes(anchor)) throw new Error('style.css 未找到 protocol-note');
   const add = [

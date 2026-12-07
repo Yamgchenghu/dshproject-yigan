@@ -403,17 +403,7 @@ public sealed class Bridge
     /// <summary>调用插件决策，返回插件给出的 JSON。</summary>
     public string CustomAlgoChoose(string stateJson) => CustomAlgo.Choose(stateJson);
 
-    // ---------- 内置算法（对抗赛优胜作品，打包在 EXE 里） ----------
 
-    /// <summary>列出内置算法。</summary>
-    public string BuiltinAlgoList() => CustomAlgo.BuiltinListJson();
-
-    /// <summary>加载内置算法。name 为空时加载默认的 deepseek。</summary>
-    public string BuiltinAlgoLoad(string name)
-    {
-        if (string.IsNullOrWhiteSpace(name)) name = "deepseek";
-        return CustomAlgo.LoadBuiltin(name.Trim());
-    }
 
     /// <summary>选择插件文件（.dll）并载入，结果经 __nativeFileResult 回传。</summary>
     public void PickCustomAlgo()

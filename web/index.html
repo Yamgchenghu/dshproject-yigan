@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#07100c">
 <link rel="icon" href="icon.png">
-<title>一杆清台</title>
+<title>清台冰壶</title>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -99,8 +99,22 @@
   </aside>
 </div>
 
+<div class="overlay show game-select" id="gameSelect">
+  <div class="game-select-card">
+    <div class="eyebrow">DSH GAMES</div>
+    <h1>清台冰壶</h1>
+    <p>两个 2D 物理游戏，共用模型、认证和设置。</p>
+    <div class="game-cards">
+      <button class="game-card" id="pickBilliards"><b>一杆清台</b><small>8/9/10 球 · 斯诺克 · 联机</small></button>
+      <button class="game-card" id="pickCurling"><b>冰壶对决</b><small>4 局 · 双人/算法/LLM</small></button>
+      <button class="game-card" id="pickMarbles"><b>打弹子</b><small>画圈 · 彩头 · 弹珠</small></button>
+    </div>
+    <div class="game-select-foot"><button class="ghost" id="gameSelectSettings">通用设置</button></div>
+  </div>
+</div>
+
 <!-- 欢迎页 -->
-<div class="overlay show" id="welcome">
+<div class="overlay" id="welcome">
   <div class="welcome-card">
     <div class="welcome-glow"></div>
     <div class="eyebrow">PHYSICS POOL · DSH</div>
@@ -124,7 +138,8 @@
       <div class="seat-setup">
         <div class="seat-row">
           <span class="seat-tag">P1</span>
-          <select id="seat0Type" aria-label="玩家1类型"></select>
+          <button type="button" class="seat-type-btn" id="seat0TypeBtn" aria-label="玩家1类型">玩家</button>
+          <select id="seat0Type" class="seat-native" aria-label="玩家1类型" hidden></select>
           <select id="seat0Difficulty" class="seat-diff" aria-label="玩家1难度">
             <option value="easy">休闲</option><option value="normal">标准</option><option value="master">专家</option>
           </select>
@@ -132,7 +147,8 @@
         </div>
         <div class="seat-row">
           <span class="seat-tag">P2</span>
-          <select id="seat1Type" aria-label="玩家2类型"></select>
+          <button type="button" class="seat-type-btn" id="seat1TypeBtn" aria-label="玩家2类型">本地算法</button>
+          <select id="seat1Type" class="seat-native" aria-label="玩家2类型" hidden></select>
           <select id="seat1Difficulty" class="seat-diff" aria-label="玩家2难度">
             <option value="easy">休闲</option><option value="normal">标准</option><option value="master">专家</option>
           </select>
@@ -142,12 +158,11 @@
       <div class="api-note" id="welcomeApiNote">沙箱次数由难度决定（休闲 0 / 标准 1 / 专家 5）；思考深度作为 API 参数。</div>
     </div>
 
-    <div class="welcome-actions">
+
+    <div class="welcome-actions welcome-main-actions">
       <button class="primary" id="startGame">开始对局</button>
-      <button class="ghost" id="welcomeLan">多人联机</button>
-      <button class="ghost" id="welcomeReplay">回放</button>
-      <button class="ghost" id="welcomeImport">导入</button>
-      <button class="ghost" id="welcomeSettings">设置</button>
+      <button class="ghost" id="welcomeBack">返回</button>
+      <button class="ghost" id="welcomeMore">其他选单</button>
     </div>
     <div class="fineprint">API Key 只保存在本机 WebView，不会上传到第三方服务器。</div>
   </div>
@@ -165,8 +180,31 @@
       <button id="menuLan"><span>⇄</span><b>多人联机</b><small>选择联机协议</small></button>
       <button id="menuReplay" hidden><span>▶</span><b>回放</b><small>最近的对局</small></button>
       <button id="menuTerm" hidden><span>$</span><b>开发者终端</b><small>$shell · #root</small></button>
+      <button id="menuHome"><span>⌂</span><b>返回主菜单</b><small>回到游戏选择</small></button>
       <button id="menuExit"><span>⏻</span><b>退出游戏</b><small>关闭 App</small></button>
     </div>
+  </div>
+</div>
+
+<div class="overlay" id="seatTypeModal">
+  <div class="modal protocol-modal seat-type-modal">
+    <div class="modal-head"><div><div class="eyebrow">SEAT</div><h2 id="seatTypeTitle">选择 P1</h2></div><button class="x" data-close="seatTypeModal">✕</button></div>
+    <div class="seat-type-list" id="seatTypeList"></div>
+  </div>
+</div>
+
+<div class="overlay" id="billiardMoreModal">
+  <div class="modal protocol-modal more-modal">
+    <div class="modal-head"><div><div class="eyebrow">MORE</div><h2>其他选单</h2></div><button class="x" data-close="billiardMoreModal">✕</button></div>
+    <div class="settings-scroll">
+      <div class="more-actions">
+        <button class="ghost" id="welcomeLan">多人联机</button>
+        <button class="ghost" id="welcomeReplay">回放</button>
+        <button class="ghost" id="welcomeImport">导入</button>
+        <button class="ghost" id="welcomeSettings">设置</button>
+      </div>
+    </div>
+    <div class="modal-actions"><button class="ghost" data-close="billiardMoreModal">关闭</button><button class="primary" id="moreStart">开始对局</button></div>
   </div>
 </div>
 
@@ -185,14 +223,6 @@
       <section data-pane="match">
         <h3>对局</h3>
         <div class="field-row">
-          <label class="field"><span>玩法模式</span>
-            <select id="setMode"><option value="8ball">经典八球</option><option value="9ball">九球</option><option value="10ball">十球</option><option value="rotation">轮转追分</option><option value="snooker">斯诺克（简化）</option><option value="snooker6">6 红球斯诺克</option></select>
-          </label>
-          <label class="field"><span>对手</span>
-            <select id="setOpponent"><option value="local">本地 AI</option><option value="api">大模型 API</option><option value="custom">自定义 C++</option><option value="human">双人同机</option><option value="lan">局域网联机</option></select>
-          </label>
-        </div>
-        <div class="field-row">
           <label class="field"><span>AI 难度</span>
             <select id="setDifficulty"><option value="easy">休闲</option><option value="normal">标准</option><option value="master">大师</option></select>
           </label>
@@ -205,7 +235,6 @@
         </div>
         <div class="field-row">
           <label class="field"><span>单机沙箱</span><select id="setSandboxEnabled"><option value="1">开启</option><option value="0">关闭</option></select></label>
-          <label class="field"><span>固定额度</span><input value="每回合 5 / 每杆 3" disabled></label>
         </div>
         <div class="field-row">
           <label class="field"><span>自定义 C++</span><button type="button" id="customAlgoPick" class="ghost">选择 .so</button></label>
@@ -247,17 +276,17 @@
         <h3>关于</h3>
         <div class="about-row">
           <span>一杆清台</span>
-          <button type="button" id="versionTap" title="连续点击 7 次开启开发者模式">v1.5.2</button>
+          <button type="button" id="versionTap" title="连续点击 7 次开启开发者模式">v2.1.11</button>
           <span id="devState">开发者模式未开启</span>
         </div>
         <button type="button" id="devOpenTerm" class="ghost dev-open" hidden>打开 $shell</button>
       </section>
-      <p class="fineprint">修改模式或对手后，保存会开始新的一局。大模型只负责从合法候选中选杆，几何计算由本地引擎完成。</p>
+      <p class="fineprint">模型分配在主菜单完成。大模型只负责从合法候选中选杆，几何计算由本地引擎完成。</p>
     </div>
     <div class="modal-actions">
-      <button class="ghost" id="settingsHome">返回主页</button>
+      <button class="ghost" id="settingsHome">返回主菜单</button>
       <button class="ghost" data-close="settingsModal">取消</button>
-      <button class="primary" id="saveSettings">保存并开局</button>
+      <button class="primary" id="saveSettings">保存并返回</button>
     </div>
   </div>
 </div>
@@ -530,6 +559,9 @@
 
 <div class="toast" id="toast"></div>
 <script src="peerjs.min.js"></script>
+<script src="bots/deepseek.js"></script>
+<script src="bots/minimax.js"></script>
+<script src="bots/qwen.js"></script>
 <script src="game.js"></script>
 </body>
 </html>

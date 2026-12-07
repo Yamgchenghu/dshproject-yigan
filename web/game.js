@@ -20,7 +20,26 @@ const POCKETS = [
   { id: 'br', name: '右下角袋', x: TABLE.x + TABLE.w, y: TABLE.y + TABLE.h, corner: true },
 ];
 const POCKET_R = 23.5;
-const PHYS = { friction: 470, cushion: 0.79, ballE: 0.945, capture: 0.82, contain: 0.9 };
+const PHYS = { friction: 470, cushion: 0.79, ballE: 0.945, capture: 0.82, contain: 0.9, pocketCorner: 1.5, pocketSide: 1.2 };
+function pocketScale(p) { return p && p.corner ? (Number(PHYS.pocketCorner) || 1.5) : (Number(PHYS.pocketSide) || 1.2); }
+function pocketMouth(p) { return POCKET_R * pocketScale(p); }
+function pocketCapture(p) { return pocketMouth(p) * PHYS.capture; }
+function pocketContain(p) { return pocketMouth(p) * PHYS.contain; }
+const POCKET_PASS_TIME = 0.8;
+function pocketPassesThrough(b, p) {
+  if (!b || !p) return false;
+  const r = pocketCapture(p);
+  const d = Math.hypot(b.x - p.x, b.y - p.y);
+  if (d >= r || d < r * 0.35) return false;
+  const sp = Math.hypot(b.vx || 0, b.vy || 0);
+  if (sp < 1) return false;
+  const dx = b.vx / sp, dy = b.vy / sp;
+  const rx = b.x - p.x, ry = b.y - p.y;
+  const proj = rx * dx + ry * dy;
+  const perp2 = Math.max(0, d * d - proj * proj);
+  const half = Math.sqrt(Math.max(0, r * r - perp2));
+  return (2 * half) / sp <= POCKET_PASS_TIME;
+}
 const CUE_POWER_STEPS = 32;
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -78,6 +97,77 @@ const PROVIDERS = {
   custom: { name: '自定义', short: 'API', protocol: 'openai', base: '', models: [] },
 };
 
+
+const AVATAR_BY_PROVIDER = {
+  deepseek: 'avatars/deepseek.png',
+  openai: 'avatars/gpt.png',
+  claude: 'avatars/claude.png',
+  gemini: 'avatars/gemini.png',
+  zhipu: 'avatars/glm.png',
+  qwen: 'avatars/qwen.png',
+  moonshot: 'avatars/kimi.png',
+  minimax: 'avatars/minimax.png',
+  doubao: 'avatars/doubao.png',
+  volc: 'avatars/doubao.png',
+  step: 'avatars/stepfun.png',
+  mimo: 'avatars/mimo.png',
+  stepfun: 'avatars/stepfun.png',
+};
+function avatarForProvider(provider, model, name) {
+  const key = String(provider || '').toLowerCase();
+  if (AVATAR_BY_PROVIDER[key]) return AVATAR_BY_PROVIDER[key];
+  const text = (String(model || '') + ' ' + String(name || '')).toLowerCase();
+  if (text.includes('deepseek')) return 'avatars/deepseek.png';
+  if (text.includes('qwen') || text.includes('千问') || text.includes('通义')) return 'avatars/qwen.png';
+  if (text.includes('gpt') || text.includes('openai')) return 'avatars/gpt.png';
+  if (text.includes('claude')) return 'avatars/claude.png';
+  if (text.includes('gemini')) return 'avatars/gemini.png';
+  if (text.includes('glm') || text.includes('智谱')) return 'avatars/glm.png';
+  if (text.includes('kimi') || text.includes('moonshot')) return 'avatars/kimi.png';
+  if (text.includes('grok')) return 'avatars/grok.png';
+  if (text.includes('minimax')) return 'avatars/minimax.png';
+  if (text.includes('doubao') || text.includes('豆包')) return 'avatars/doubao.png';
+  if (text.includes('mimo')) return 'avatars/mimo.png';
+  if (text.includes('stepfun') || text.includes('阶跃')) return 'avatars/stepfun.png';
+  return '';
+}
+function avatarForSeat(seat) {
+  if (!seat) return '';
+  if (seat.type === 'local') return 'avatars/local.png';
+  if (seat.type === 'bot-deepseek') return 'avatars/deepseek.png';
+  if (seat.type === 'bot-qwen') return 'avatars/qwen.png';
+  if (seat.type === 'bot-minimax') return 'avatars/minimax.png';
+  if (seat.type === 'ai') {
+    const p = getAiProfile(seat.aiId);
+    if (p) return avatarForProvider(p.provider, p.model, p.name);
+  }
+  return '';
+}
+function avatarTextForSeat(seat) {
+  if (!seat) return 'AI';
+  if (seat.type === 'human') return '你';
+  if (seat.type === 'local') return 'AI';
+  if (seat.type === 'custom') return 'C++';
+  if (seat.type === 'bot-deepseek') return 'DS';
+  if (seat.type === 'bot-minimax') return 'MM';
+  if (seat.type === 'bot-qwen') return 'QW';
+  if (seat.type === 'ai') {
+    const p = getAiProfile(seat.aiId);
+    if (!p) return 'LLM';
+    const short = (PROVIDERS[p.provider] || {}).short;
+    if (short && short !== 'API') return String(short).slice(0, 2).toUpperCase();
+    const name = String(p.name || p.model || 'LLM');
+    const ascii = name.replace(/[^A-Za-z0-9+]/g, '');
+    return (ascii ? ascii.slice(0, 2) : name.slice(0, 1)).toUpperCase();
+  }
+  return 'AI';
+}
+function avatarForValue(value) {
+  if (value === 'local') return 'avatars/local.png';
+  if (String(value).startsWith('bot-')) return avatarForSeat({ type: value });
+  if (String(value).startsWith('ai:')) return avatarForSeat({ type: 'ai', aiId: String(value).slice(3) });
+  return '';
+}
 
 const DEFAULT_SETTINGS = {
   mode: '8ball',
@@ -166,6 +256,7 @@ function seatName(seat, index) {
   if (seat.type === 'lan') return '远程玩家';
   if (seat.type === 'local') return '本地 AI';
   if (seat.type === 'custom') return 'C++ 算法';
+  if (String(seat.type).startsWith('bot-')) return (WASM_BOTS[String(seat.type).slice(4)] || { name: 'C++ 算法' }).name;
   const p = getAiProfile(seat.aiId);
   return p ? p.name : 'AI';
 }
@@ -191,8 +282,8 @@ let SB = false;
 let AI_THINK_OVERRIDE = null;
 let AI_SHOT_LIMIT_OVERRIDE = null;
 let PHYS_ACC = 0;
-const PHYS_STEP = 1 / 120;
-const LAN_NET_VERSION = '1.5.2';
+const PHYS_STEP = 1 / 240;
+const LAN_NET_VERSION = '1.5.11';
 let RECORDER = null;
 let REPLAYS = [];
 let REPLAY_ACTIVE = false;
@@ -244,7 +335,7 @@ function isAI(player = G.current) {
   if (G.shellAI && G.shellAI[player] === true) return true;
   if (G.shellAI && G.shellAI[player] === false) return false;
   const seat = G.seats && G.seats[player];
-  if (seat) return seat.type === 'local' || seat.type === 'ai' || seat.type === 'custom';
+  if (seat) return seat.type === 'local' || seat.type === 'ai' || seat.type === 'custom' || String(seat.type).startsWith('bot-');
   if (G.opponent === 'human' || G.opponent === 'lan') return false;
   return player === 1;
 }
@@ -257,6 +348,13 @@ function seatDifficulty(player = G.current) {
   const seat = G && G.seats ? G.seats[player] : null;
   return (seat && seat.difficulty) || (G && G.aiLevel && G.aiLevel[player]) || (G && G.difficulty) || 'normal';
 }
+
+const WASM_BOTS = {
+  deepseek: { name: 'DeepSeek-C++ 1.0', factory: 'createDeepseekBot' },
+  minimax: { name: 'MiniMax-C++ 1.0', factory: 'createMinimaxBot' },
+  qwen: { name: 'Qwen-C++ 1.0', factory: 'createQwenBot' },
+};
+const BOT_MODULES = {};
 
 const THINK_LEVELS = { none: 0, low: 1, high: 3, max: 5 };
 const THINK_LABELS = { none: '不思考', low: '低', high: '高', max: '最高' };
@@ -600,6 +698,7 @@ function legacySeats(opponent) {
   if (opponent === 'human') return [{ type: 'human', difficulty: diff, thinkLevel: 'none' }, { type: 'human', difficulty: diff, thinkLevel: 'none' }];
   if (opponent === 'api') return [{ type: 'human', difficulty: diff, thinkLevel: 'none' }, { type: 'ai', aiId, difficulty: diff, thinkLevel: 'low' }];
   if (opponent === 'custom') return [{ type: 'human', difficulty: diff, thinkLevel: 'none' }, { type: 'custom', difficulty: diff, thinkLevel: 'none' }];
+  if (opponent === 'bots') return [{ type: 'human', difficulty: diff, thinkLevel: 'none' }, { type: 'bot-deepseek', difficulty: diff, thinkLevel: 'none' }];
   if (opponent === 'lan') return [{ type: 'human', difficulty: diff, thinkLevel: 'none' }, { type: 'lan', difficulty: diff, thinkLevel: 'none' }];
   return [{ type: 'human', difficulty: diff, thinkLevel: 'none' }, { type: 'local', difficulty: diff, thinkLevel: 'none' }];
 }
@@ -607,6 +706,7 @@ function legacySeats(opponent) {
 function seatsOpponent(seats) {
   if (seats.some((x) => x.type === 'lan')) return 'lan';
   if (seats.every((x) => x.type === 'human')) return 'human';
+  if (seats.some((x) => String(x.type).startsWith('bot-'))) return 'bots';
   if (seats.some((x) => x.type === 'custom')) return 'custom';
   if (seats.some((x) => x.type === 'ai')) return 'api';
   return 'local';
@@ -644,8 +744,8 @@ function newGame(opts = {}) {
     seats,
     seatNames,
     players: [
-      { name: p0Name, isAI: seats[0].type === 'local' || seats[0].type === 'ai' || seats[0].type === 'custom', group: null, score: 0 },
-      { name: p1Name, isAI: seats[1].type === 'local' || seats[1].type === 'ai' || seats[1].type === 'custom', group: null, score: 0 },
+      { name: p0Name, isAI: seats[0].type === 'local' || seats[0].type === 'ai' || seats[0].type === 'custom' || String(seats[0].type).startsWith('bot-'), group: null, score: 0 },
+      { name: p1Name, isAI: seats[1].type === 'local' || seats[1].type === 'ai' || seats[1].type === 'custom' || String(seats[1].type).startsWith('bot-'), group: null, score: 0 },
     ],
     current: 0,
     lastShownTurn: null,
@@ -961,7 +1061,7 @@ function updateHUD() {
       small = '分';
     }
     return `<div class="pcard ${active ? 'active' : ''} ${isAi ? 'ai' : ''} ${G.winner === i ? 'winner' : ''}">
-      <div class="pava">${isAi ? 'AI' : isLocal ? '你' : (i === 0 ? 'P1' : 'P2')}</div>
+      <div class="pava">${avatarForSeat(G.seats[i]) ? `<img src="${avatarForSeat(G.seats[i])}" alt="">` : (isAi ? avatarTextForSeat(G.seats[i]) : isLocal ? '你' : (i === 0 ? 'P1' : 'P2'))}</div>
       <div class="pmain">
         <div class="ptop"><b>${esc(p.name)}</b>${tag}</div>
         <div class="pballs">${chips}</div>
@@ -1244,7 +1344,7 @@ function simulateStep(dt) {
   for (const b of activeBalls()) {
     if (!b.active) continue;
     const p = nearestPocket(b.x, b.y);
-    if (p && Math.hypot(b.x - p.x, b.y - p.y) < POCKET_R * PHYS.capture) {
+    if (p && Math.hypot(b.x - p.x, b.y - p.y) < pocketCapture(p) && !pocketPassesThrough(b, p)) {
       pocketBall(b, p);
     }
   }
@@ -1292,7 +1392,7 @@ function simulateStep(dt) {
     if (b.x < TABLE.x - G.R * 2 || b.x > TABLE.x + TABLE.w + G.R * 2 ||
         b.y < TABLE.y - G.R * 2 || b.y > TABLE.y + TABLE.h + G.R * 2) {
       const p = nearestPocket(b.x, b.y);
-      if (p && Math.hypot(b.x - p.x, b.y - p.y) < POCKET_R * 3.2) { pocketBall(b, p); continue; }
+      if (p && Math.hypot(b.x - p.x, b.y - p.y) < pocketMouth(p) * 3.2) { pocketBall(b, p); continue; }
       b.x = clamp(b.x, TABLE.x + G.R, TABLE.x + TABLE.w - G.R);
       b.y = clamp(b.y, TABLE.y + G.R, TABLE.y + TABLE.h - G.R);
       b.vx = 0; b.vy = 0;
@@ -1329,7 +1429,7 @@ function containBalls() {
   for (const b of activeBalls()) {
     if (!b.active) continue;
     const p = nearestPocket(b.x, b.y);
-    if (p && Math.hypot(b.x - p.x, b.y - p.y) < POCKET_R * PHYS.contain) {
+    if (p && Math.hypot(b.x - p.x, b.y - p.y) < pocketContain(p) && !pocketPassesThrough(b, p)) {
       pocketBall(b, p);
       continue;
     }
@@ -1356,7 +1456,7 @@ function nearestPocket(x, y) {
 
 function nearPocketMouth(x, y, extra = 0) {
   for (const p of POCKETS) {
-    if (Math.hypot(x - p.x, y - p.y) < POCKET_R * 2.05 + extra) return true;
+    if (Math.hypot(x - p.x, y - p.y) < pocketMouth(p) * 2.05 + extra) return true;
   }
   return false;
 }
@@ -1836,7 +1936,7 @@ function findFreeSpot(px, py, R, ignore) {
       if (!b.active || b === ignore) continue;
       if (Math.hypot(b.x - x, b.y - y) < 2 * R + 2) return false;
     }
-    if (nearestPocket(x, y) && Math.hypot(x - nearestPocket(x, y).x, y - nearestPocket(x, y).y) < POCKET_R + R) return false;
+    if (nearestPocket(x, y) && Math.hypot(x - nearestPocket(x, y).x, y - nearestPocket(x, y).y) < pocketMouth(nearestPocket(x, y)) + R) return false;
     return true;
   };
   if (valid(px, py)) return { x: px, y: py };
@@ -2012,7 +2112,7 @@ function potCandidate(cue, target, pocket, cueOverride) {
   // position: stay out of pockets and off the cushion
   const np = nearestPocket(cueEnd.x, cueEnd.y);
   const pd = np ? Math.hypot(cueEnd.x - np.x, cueEnd.y - np.y) : 999;
-  if (pd < POCKET_R * 2.6) score -= 380;
+  if (pd < pocketMouth(np) * 2.6) score -= 380;
   const edge = Math.min(cueEnd.x - TABLE.x, TABLE.x + TABLE.w - cueEnd.x,
     cueEnd.y - TABLE.y, TABLE.y + TABLE.h - cueEnd.y);
   if (edge < R * 1.8) score -= 35;
@@ -2274,7 +2374,7 @@ function validCuePosition(x, y, ignore) {
     if (Math.hypot(b.x - x, b.y - y) < 2 * R + 2) return false;
   }
   for (const p of POCKETS) {
-    if (Math.hypot(x - p.x, y - p.y) < POCKET_R + R + 2) return false;
+    if (Math.hypot(x - p.x, y - p.y) < pocketMouth(p) + R + 2) return false;
   }
   return true;
 }
@@ -2343,11 +2443,11 @@ function simulateShotInSandbox(angle, power) {
     if (!cue || !cue.active) return { error: '白球不在台面' };
     cue.vx = Math.cos(angle) * (230 + clamp(power, 0.1, 1) * 1270);
     cue.vy = Math.sin(angle) * (230 + clamp(power, 0.1, 1) * 1270);
-    const dt = 1 / 120;
+    const dt = PHYS_STEP;
     let steps = 0;
     const frames = [{ t: 0, balls: activeBalls().map((b) => [b.id, Math.round(b.x * 10) / 10, Math.round(b.y * 10) / 10]) }];
     let settled = false;
-    const cap = 5000;
+    const cap = 10000;
     while (steps < cap) {
       G = clone;
       const moving = activeBalls().some((b) => Math.hypot(b.vx, b.vy) > 1.2);
@@ -2355,13 +2455,13 @@ function simulateShotInSandbox(angle, power) {
       simulateStep(dt);
       steps++;
       if (steps % 2 === 0 || steps === cap) {
-        frames.push({ t: Math.round(steps * 1000 / 120), balls: activeBalls().map((b) => [b.id, Math.round(b.x * 10) / 10, Math.round(b.y * 10) / 10]) });
+        frames.push({ t: Math.round(steps * 1000 / 240), balls: activeBalls().map((b) => [b.id, Math.round(b.x * 10) / 10, Math.round(b.y * 10) / 10]) });
       }
     }
     if (!settled) {
       for (const b of activeBalls()) { b.vx = 0; b.vy = 0; }
     }
-    frames.push({ t: Math.round(steps * 1000 / 120), balls: activeBalls().map((b) => [b.id, Math.round(b.x * 10) / 10, Math.round(b.y * 10) / 10]) });
+    frames.push({ t: Math.round(steps * 1000 / 240), balls: activeBalls().map((b) => [b.id, Math.round(b.x * 10) / 10, Math.round(b.y * 10) / 10]) });
     const first = clone.firstContact
       ? { num: clone.firstContact.num, type: clone.firstContact.type, id: clone.firstContact.id, colorName: clone.firstContact.colorName }
       : null;
@@ -2507,6 +2607,79 @@ async function askModelWithSandbox(cands, profile = null, thinkLevel = null, api
   return { chosen: best, simulations: feedback, reason, sandboxUsed: used, limitHit: warned };
 }
 
+function parseBotResult(raw) {
+  let text = String(raw == null ? '' : raw).trim();
+  text = text.replace(/^```(?:json)?/i, '').replace(/```$/i, '').trim();
+  try { return JSON.parse(text); } catch (e) {}
+  const m = text.match(/\{[\s\S]*\}/);
+  if (!m) throw new Error('不是 JSON');
+  return JSON.parse(m[0]);
+}
+
+function botKindFromType(type) {
+  const t = String(type || '');
+  return t.startsWith('bot-') ? t.slice(4) : '';
+}
+
+async function loadWasmBot(kind) {
+  if (BOT_MODULES[kind]) return BOT_MODULES[kind];
+  const cfg = WASM_BOTS[kind];
+  if (!cfg) throw new Error('未知 C++ 算法：' + kind);
+  const factory = window[cfg.factory];
+  if (typeof factory !== 'function') throw new Error((cfg.name || kind) + ' 未加载');
+  BOT_MODULES[kind] = await factory();
+  return BOT_MODULES[kind];
+}
+
+async function callWasmBot(kind, state) {
+  const m = await loadWasmBot(kind);
+  return m.ccall('yigan_decide', 'string', ['string'], [JSON.stringify(state)]);
+}
+
+async function askWasmBotWithSandbox(cands, kind) {
+  const cfg = WASM_BOTS[kind] || { name: 'C++ 算法' };
+  const limit = aiThinkRounds();
+  const shotLimit = Math.max(0, Math.min(aiSandboxPerShot(), limit));
+  const feedback = [];
+  let used = aiSandboxUsedFor(G.current);
+  let shotUsed = 0;
+  let best = null, reason = '';
+  const started = performance.now();
+  const maxCalls = limit + 4;
+  for (let call = 0; call < maxCalls; call++) {
+    const sandbox = { used, limit, shotUsed, shotLimit, remaining: Math.max(0, limit - used) };
+    const state = stateForModel(cands, feedback, sandbox, []);
+    state.algorithm = { format: 'yigan-wasm-cpp-v1', name: cfg.name, difficulty: seatDifficulty(G.current) };
+    let raw;
+    try { raw = await callWasmBot(kind, state); }
+    catch (e) { throw new Error(cfg.name + ' 调用失败：' + e.message); }
+    if (performance.now() - started > 886) throw new Error(cfg.name + ' 思考超过 886ms');
+    const m = BOT_MODULES[kind];
+    if (m && m.HEAP8 && m.HEAP8.byteLength > 128 * 1024 * 1024) throw new Error(cfg.name + ' 内存超过 128MiB');
+    let res;
+    try { res = parseBotResult(raw); } catch (e) { throw new Error(cfg.name + ' 返回格式不支持'); }
+    if (!res || res.error) throw new Error(cfg.name + ' 错误：' + ((res && res.error) || '未知'));
+    res = normalizeDecision(res);
+    reason = res.reason || reason;
+    replayRecordAi({ type: 'decision', call: call + 1, sandbox: { used, limit, remaining: Math.max(0, limit - used) }, angle: res.angle, power: res.power, id: res.id, try: res.try, reason: res.reason || '' });
+    const proposal = resolveModelProposal(res, cands);
+    if (!proposal) { feedback.push({ call: call + 1, error: '返回的角度/候选不合法', sandbox }); continue; }
+    best = proposal;
+    const trySandbox = res.try ?? res.sandbox ?? res.simulate;
+    if (!trySandbox) return { chosen: proposal, simulations: feedback, reason, sandboxUsed: used };
+    if (used < limit && shotUsed < shotLimit) {
+      const sim = simulateSandboxProposal(proposal);
+      used++; shotUsed++; setAiSandboxUsedFor(used, G.current);
+      replayRecordSandbox({ call: call + 1, used, limit, shotUsed, shotLimit, shot: { angleDeg: Math.round(proposal.angle * 1800 / Math.PI) / 10, power: Math.round(proposal.power * 100) }, result: sim });
+      feedback.push({ call: call + 1, shot: { angleDeg: Math.round(proposal.angle * 1800 / Math.PI) / 10, power: Math.round(proposal.power * 100), candidate: proposal.note || '' }, simulation: sim, sandbox: { used, limit, shotUsed, shotLimit, remaining: Math.max(0, limit - used) } });
+      continue;
+    }
+    feedback.push({ call: call + 1, limitReached: true, message: `沙箱已到上限：本回合 ${used}/${limit}，本杆 ${shotUsed}/${shotLimit}，请直接给最终击球`, sandbox: { used, limit, shotUsed, shotLimit, remaining: 0 } });
+  }
+  if (!best) throw new Error(cfg.name + ' 没有给出合法击球');
+  return { chosen: best, simulations: feedback, reason, sandboxUsed: used, limitHit: true };
+}
+
 async function askCustomAlgoWithSandbox(cands) {
   if (!window.Android || typeof window.Android.customAlgoChoose !== 'function') throw new Error('自定义算法接口不可用');
   const limit = aiThinkRounds();
@@ -2515,6 +2688,7 @@ async function askCustomAlgoWithSandbox(cands) {
   let used = aiSandboxUsedFor(G.current);
   let shotUsed = 0;
   let best = null, reason = '';
+  const started = performance.now();
   const maxCalls = limit + 4;
   for (let call = 0; call < maxCalls; call++) {
     const sandbox = { used, limit, shotUsed, shotLimit, remaining: Math.max(0, limit - used) };
@@ -2523,8 +2697,10 @@ async function askCustomAlgoWithSandbox(cands) {
     let raw;
     try { raw = window.Android.customAlgoChoose(JSON.stringify(state)); }
     catch (e) { throw new Error('自定义算法调用失败：' + e.message); }
+    if (performance.now() - started > 886) throw new Error('自定义算法思考超过 886ms');
     let res;
-    try { res = JSON.parse(raw); } catch (e) { throw new Error('自定义算法返回的不是 JSON'); }
+    try { res = parseBotResult(raw); } catch (e) { throw new Error('自定义算法返回格式不支持'); }
+    res = normalizeDecision(res);
     if (!res || res.error) throw new Error('自定义算法错误：' + ((res && res.error) || '未知'));
     reason = res.reason || reason;
     replayRecordAi({ type: 'decision', call: call + 1, sandbox: { used, limit, remaining: Math.max(0, limit - used) }, angle: res.angle, power: res.power, id: res.id, try: res.try, reason: res.reason || '' });
@@ -2553,8 +2729,10 @@ async function aiTakeShot(token) {
   updateHUD();
   try {
     const wasInHand = G.phase === 'ballInHand';
-    const customSeat = currentSeat() && currentSeat().type === 'custom';
-    if (wasInHand) { if (!customSeat) chooseAiCuePosition(); G.freeBallPlaced = true; }
+    const seatType = currentSeat() ? currentSeat().type : '';
+    const customSeat = seatType === 'custom';
+    const botKind = botKindFromType(seatType);
+    if (wasInHand) { if (!customSeat && !botKind) chooseAiCuePosition(); G.freeBallPlaced = true; }
     let cands = wasInHand ? buildBallInHandCandidates() : buildCandidates();
     if (!cands.length) cands = safetyCandidates(cueBall());
     if (!cands.length) {
@@ -2572,7 +2750,35 @@ async function aiTakeShot(token) {
     const profile = seatProfile(G.current);
     const useLocalFreeBall = wasInHand && S.freeBallLocal !== false;
     const canTryApi = profile && !useLocalFreeBall && apiConnCount(G.current) < 3 && apiRespCount(G.current) < 15;
-    if (canTryApi) {
+    if (botKind) {
+      try {
+        const out = await askWasmBotWithSandbox(cands, botKind);
+        chosen = out.chosen;
+        reason = out.reason || '';
+        addLog(`${(WASM_BOTS[botKind] || {}).name || 'C++ 算法'} 选择：角度 ${(chosen.angle * 180 / Math.PI).toFixed(1)}° · 力度 ${Math.round(chosen.power * 100)}%`, true);
+        replayRecordFinal(chosen, 'wasm:' + botKind, reason);
+      } catch (e) {
+        const errMsg = String(e && e.message || e).slice(0, 160);
+        addLog('C++ 模型失败：' + errMsg, true);
+        showToast('C++ 模型失败，本地接管：' + errMsg, true);
+        chosen = chooseLocalShot(cands);
+        replayRecordFinal(chosen, 'local-fallback', 'C++ 模型失败，本地接管');
+      }
+    } else if (customSeat) {
+      try {
+        const out = await askCustomAlgoWithSandbox(cands);
+        chosen = out.chosen;
+        reason = out.reason || '';
+        addLog(`外部 C++ 算法选择：角度 ${(chosen.angle * 180 / Math.PI).toFixed(1)}° · 力度 ${Math.round(chosen.power * 100)}%`, true);
+        replayRecordFinal(chosen, 'custom:' + (S.customAlgoName || 'so'), reason);
+      } catch (e) {
+        const errMsg = String(e && e.message || e).slice(0, 160);
+        addLog('外部 C++ 算法失败：' + errMsg, true);
+        showToast('外部 C++ 算法失败，本地接管：' + errMsg, true);
+        chosen = chooseLocalShot(cands);
+        replayRecordFinal(chosen, 'local-fallback', '外部 C++ 算法失败，本地接管');
+      }
+    } else if (canTryApi) {
       const top = cands.slice(0, 8);
       let attempt = 0;
       while (apiConnCount(G.current) < 3 && apiRespCount(G.current) < 15 && attempt < 20) {
@@ -3101,7 +3307,29 @@ function reasoningEffortFor(cfg, level) {
   return level === 'max' ? 'high' : level;
 }
 
-function resolveModelProposal(res, cands) {
+function decisionNumber(v) {
+  if (typeof v === 'number') return Number.isFinite(v) ? v : null;
+  if (typeof v !== 'string') return null;
+  const m = v.trim().match(/^[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?/);
+  if (!m) return null;
+  const n = Number(m[0]);
+  return Number.isFinite(n) ? n : null;
+}
+
+function normalizeDecision(res) {
+  if (!res || typeof res !== 'object') return res;
+  const out = { ...res };
+  const a = decisionNumber(out.angle ?? out.angleDeg ?? out.a);
+  if (a !== null) out.angle = a;
+  const p = decisionNumber(out.power ?? out.p ?? out.powerPct);
+  if (p !== null) out.power = p;
+  if (out.id !== undefined && out.id !== null && typeof out.id !== 'string') out.id = String(out.id);
+  if (typeof out.try === 'string') out.try = out.try === 'true' || out.try === '1';
+  return out;
+}
+
+function resolveModelProposal(input, cands) {
+  const res = normalizeDecision(input);
   if (!G || !res) return null;
   if (res.angle !== null && Number.isFinite(res.angle)) {
     const c = modelAngleCandidate(res);
@@ -3195,6 +3423,15 @@ function stateForModel(cands, feedback = [], sandbox = null, apiFailureLog = [])
     },
     snooker: G.snooker ? [G.snooker.ballOn, G.snooker.redsLeft, G.snooker.colorsPhase, G.snooker.breakScore] : undefined,
     legal: legalTargets().map((t) => t.num),
+    cands: cands.slice(0, 6).map((c) => [
+      c.id,
+      c.target ? (c.target.num || c.target.type) : 'break',
+      c.pocket ? c.pocket.name : '-',
+      Math.round(c.cutDeg || 0),
+      Math.round((c.power || 0.5) * 100),
+      c.cue ? Math.round(c.cue.x) : null,
+      c.cue ? Math.round(c.cue.y) : null,
+    ]),
     candidates: cands.slice(0, 6).map((c) => [
       c.id,
       c.target ? (c.target.num || c.target.type) : 'break',
@@ -3671,7 +3908,24 @@ function aimPreview(angle) {
     const t = rayCircle(cue.x, cue.y, dx, dy, b.x, b.y, 2 * R);
     if (t !== null && t > 0.01 && t < bestT) { bestT = t; hit = b; }
   }
+  let pocket = null, pocketT = Infinity;
+  const aimSpeed = 230 + G.power * 1270;
+  for (const p of POCKETS) {
+    const r = pocketCapture(p);
+    const t = rayCircle(cue.x, cue.y, dx, dy, p.x, p.y, r);
+    if (t === null || t <= 0.01) continue;
+    const rx = cue.x - p.x, ry = cue.y - p.y;
+    const proj = rx * dx + ry * dy;
+    const perp2 = Math.max(0, rx * rx + ry * ry - proj * proj);
+    const closest = Math.sqrt(perp2);
+    const half = Math.sqrt(Math.max(0, r * r - perp2));
+    if (closest > r * 0.35 && (2 * half) / aimSpeed <= POCKET_PASS_TIME) continue;
+    if (t < pocketT) { pocketT = t; pocket = p; }
+  }
   const wall = wallDistance(cue.x, cue.y, dx, dy);
+  if (pocket && pocketT < bestT && pocketT < wall.t) {
+    return { cue, dx, dy, ghost: null, hit: null, pocket, end: { x: pocket.x, y: pocket.y }, bounce: null };
+  }
   if (hit && bestT < wall.t) {
     const gx = cue.x + dx * bestT, gy = cue.y + dy * bestT;
     const objDir = norm(hit.x - gx, hit.y - gy);
@@ -6787,11 +7041,11 @@ function bindReplay() {
    开发者终端 $shell / #root
    仅游戏内控制台，不涉及 Android 系统权限。
    ============================================================ */
-const APP_VERSION = '1.5.2';
+const APP_VERSION = '2.1.11';
 const ROOT_TOTP_SECRET = 'W7C2KZRUDJR5WZ7ZAO6O57OUIAQWJYCS';
 const ROOT_TOTP_PERIOD = 100; // seconds
 const ROOT_UNLOCK_MS = 30 * 60 * 1000;
-const PHYS_DEFAULTS = { friction: 470, cushion: 0.79, ballE: 0.945, capture: 0.82, contain: 0.9 };
+const PHYS_DEFAULTS = { friction: 470, cushion: 0.79, ballE: 0.945, capture: 0.82, contain: 0.9, pocketCorner: 1.5, pocketSide: 1.2 };
 const DEV = {
   rootUntil: 0,
   pendingRoot: false,
@@ -7050,7 +7304,7 @@ function consoleHelp() {
   }
   if (rootAllowed()) {
     termLine('root 命令：', 'ok');
-    termLine('  physics / set <friction|cushion|ballE|capture|contain|aiThink|aiShotThink> <值>');
+    termLine('  physics / set <friction|cushion|ballE|capture|contain|pocketCorner|pocketSide|aiThink|aiShotThink> <值>');
     termLine('  shoot <度> <10-100> / speed <球> <vx> <vy> / freeze');
     termLine('  radius <6-18> / resetphysics');
   } else if (!lanOnline() || G.net.role === 'host') {
@@ -7390,8 +7644,17 @@ function runTerminalCommand(raw) {
     return;
   }
   if (name === 'set') {
+    if (args[0] === 'pocket') {
+      const c = Number(args[1]), side = Number(args[2]);
+      if (!Number.isFinite(c) || !Number.isFinite(side)) { termLine('用法：set pocket <角袋倍率> <边袋倍率>', 'err'); return; }
+      PHYS.pocketCorner = clamp(c, 0.6, 2.2);
+      PHYS.pocketSide = clamp(side, 0.6, 2.2);
+      termLine(`pocket corner=${PHYS.pocketCorner.toFixed(2)} side=${PHYS.pocketSide.toFixed(2)}`, 'ok');
+      rootTouched();
+      return;
+    }
     const key = args[0], val = Number(args[1]);
-    if (!key || !Number.isFinite(val)) { termLine('用法：set <friction|cushion|ballE|capture|contain|aiThink|aiShotThink> <值>', 'err'); return; }
+    if (!key || !Number.isFinite(val)) { termLine('用法：set <friction|cushion|ballE|capture|contain|pocketCorner|pocketSide|aiThink|aiShotThink> <值>', 'err'); return; }
     if (key === 'aishotthink' || key === 'aishotThink' || key === 'aishot') {
       G.aiShotThinkLimit = clamp(Math.floor(val), 0, 10);
       AI_SHOT_LIMIT_OVERRIDE = G.aiShotThinkLimit;
@@ -7408,6 +7671,8 @@ function runTerminalCommand(raw) {
     else if (key === 'cushion') PHYS.cushion = clamp(val, 0, 1.2);
     else if (key === 'ballE') PHYS.ballE = clamp(val, 0, 1.2);
     else if (key === 'capture') PHYS.capture = clamp(val, 0.1, 1.5);
+    else if (key === 'pocketCorner') PHYS.pocketCorner = clamp(val, 0.6, 2.2);
+    else if (key === 'pocketSide') PHYS.pocketSide = clamp(val, 0.6, 2.2);
     else if (key === 'contain') PHYS.contain = clamp(val, 0.1, 1.5);
     else { termLine('未知物理项', 'err'); return; }
     termLine(`${key} = ${Number(PHYS[key]).toFixed(3)}`, 'ok');
@@ -7642,7 +7907,7 @@ function adjustAim(delta) {
 /* ---------------- right-side cue dock ---------------- */
 function canUseCueDock() {
   if (!G || paused || appSuspended) return false;
-  if ($('#welcome').classList.contains('show')) return false;
+  if ($('#welcome').classList.contains('show')) { $('#welcome').classList.remove('show'); $('#gameSelect').classList.add('show'); closeAllModals(); return true; }
   if (anyModalOpen()) return false;
   return G.phase === 'aim' && !G.ballInHand && !G.aiThinking && isHumanTurn();
 }
@@ -7797,7 +8062,7 @@ function anyModalOpen() {
 }
 
 function closeAllModals() {
-  $$('.overlay.show').forEach((el) => { if (el.id !== 'welcome') el.classList.remove('show'); });
+  $$('.overlay.show').forEach((el) => { if (el.id !== 'welcome' && el.id !== 'gameSelect') el.classList.remove('show'); });
 }
 
 function openModal(id) {
@@ -7838,7 +8103,8 @@ function showWelcome() {
 }
 
 function seatTypeOptions(index) {
-  const opts = [['human', '玩家'], ['local', '本地算法'], ['custom', 'C++ 算法']];
+  const opts = [['human', '玩家'], ['local', '本地算法'], ['bot-deepseek', 'DeepSeek-C++ 1.0'], ['bot-minimax', 'MiniMax-C++ 1.0'], ['bot-qwen', 'Qwen-C++ 1.0']];
+  if (S.customAlgoLoaded) opts.push(['custom', '外部 C++ .so']);
   (S.aiProfiles || []).forEach((p) => opts.push(['ai:' + p.id, p.name || p.id]));
   return opts;
 }
@@ -7858,6 +8124,70 @@ function seatThinkOptions() {
   return ['none', 'low', 'high', 'max'].map((v) => `<option value="${v}">${THINK_LABELS[v]}</option>`).join('');
 }
 
+let SEAT_TYPE_PICK_INDEX = 0;
+
+function updateSeatTypeButton(index) {
+  const sel = $('#seat' + index + 'Type');
+  const btn = $('#seat' + index + 'TypeBtn');
+  if (!sel || !btn) return;
+  const opt = sel.selectedOptions && sel.selectedOptions[0];
+  btn.textContent = opt ? opt.textContent : '玩家';
+}
+
+function seatPickerGroups(index) {
+  const groups = [];
+  const players = [['human', '本地玩家']];
+  if (G && G.net) {
+    const remote = G.players[G.net.localPlayer === 0 ? 1 : 0];
+    if (remote && remote.name) players.push(['human', remote.name]);
+  } else if (LAN.hostRunning && LAN.guestName) {
+    players.push(['human', LAN.guestName]);
+  } else if (LAN.role === 'guest') {
+    players.push(['human', '房主']);
+  }
+  groups.push({ title: '玩家', items: players.map(([v, n]) => ({ value: v, name: n, sub: v === 'human' ? '人类玩家' : '' })) });
+
+  const builtins = [
+    { value: 'local', name: '本地模型', sub: '内置本地算法' },
+    ...Object.entries(WASM_BOTS).map(([k, v]) => ({ value: 'bot-' + k, name: v.name, sub: 'C++ · WASM' })),
+    { value: '__more__', name: '敬请期待更多内置算法', sub: '', disabled: true },
+    { value: '__compile__', name: '编译 C++ >>>', sub: '载入 .so' },
+  ];
+  if (S.customAlgoLoaded) builtins.splice(4, 0, { value: 'custom', name: '外部 C++ .so', sub: S.customAlgoName || '已载入' });
+  groups.push({ title: '内置算法', items: builtins });
+
+  const llms = (S.aiProfiles || []).map((p) => ({ value: 'ai:' + p.id, name: p.name || p.id, sub: 'LLM 模型' }));
+  groups.push({ title: 'LLM 模型', items: llms });
+  return groups;
+}
+
+function openSeatTypePicker(index) {
+  SEAT_TYPE_PICK_INDEX = index;
+  const title = $('#seatTypeTitle');
+  if (title) title.textContent = index === 0 ? '选择 P1' : '选择 P2';
+  const list = $('#seatTypeList');
+  if (!list) return;
+  const cur = $('#seat' + index + 'Type').value;
+  list.innerHTML = seatPickerGroups(index).map((group) => `
+    <div class="seat-type-group">
+      <div class="seat-type-head">${esc(group.title)}</div>
+      ${group.items.map((it) => { const av = avatarForValue(it.value); return `<button type="button" class="seat-type-item${it.value === cur ? ' active' : ''}${it.disabled ? ' disabled' : ''}" ${it.disabled ? 'disabled' : `data-seat-value="${esc(it.value)}"`}>${av ? `<img class="seat-avatar" src="${av}" alt="">` : `<span class="seat-avatar text">${esc(avatarTextForSeat({ type: it.value.startsWith('ai:') ? 'ai' : it.value, aiId: it.value.startsWith('ai:') ? it.value.slice(3) : '' }))}</span>`}<span>${esc(it.name)}</span><small>${esc(it.sub || '')}</small></button>`; }).join('')}
+    </div>`).join('');
+  list.querySelectorAll('[data-seat-value]').forEach((b) => {
+    b.addEventListener('click', () => {
+      const v = b.dataset.seatValue;
+      if (v === '__compile__') { closeModal('seatTypeModal'); pickCustomAlgo(); return; }
+      $('#seat' + SEAT_TYPE_PICK_INDEX + 'Type').value = v;
+      syncSeatControls();
+      updateSeatTypeButton(SEAT_TYPE_PICK_INDEX);
+      updateSeatNote();
+      closeModal('seatTypeModal');
+    });
+  });
+  openModal('seatTypeModal');
+}
+
+
 function renderSeatSelectors() {
   if (!S.seats) return;
   for (let i = 0; i < 2; i++) {
@@ -7868,6 +8198,7 @@ function renderSeatSelectors() {
     typeSel.innerHTML = seatTypeOptions(i).map(([v, label]) => `<option value="${esc(v)}">${esc(label)}</option>`).join('');
     typeSel.value = seatToValue(S.seats[i]);
     if (!typeSel.value) typeSel.value = 'human';
+    updateSeatTypeButton(i);
     diffSel.value = S.seats[i].difficulty || 'normal';
     thinkSel.innerHTML = seatThinkOptions();
     thinkSel.value = THINK_LEVELS[S.seats[i].thinkLevel] !== undefined ? S.seats[i].thinkLevel : (S.seats[i].type === 'ai' ? 'low' : 'none');
@@ -7927,6 +8258,37 @@ function difficultyName(d) {
   return d === 'easy' ? '休闲' : d === 'master' ? '专家' : '标准';
 }
 
+function syncCustomAlgoOptions() {
+  const sel = $('#setOpponent');
+  if (!sel) return;
+  let opt = sel.querySelector('option[value="custom"]');
+  if (S.customAlgoLoaded) {
+    if (!opt) {
+      opt = document.createElement('option');
+      opt.value = 'custom'; opt.textContent = '自定义 C++';
+      sel.appendChild(opt);
+    }
+    opt.hidden = false;
+    opt.disabled = false;
+  } else {
+    if (opt) opt.remove();
+    if (sel.value === 'custom') sel.value = 'local';
+  }
+  renderSeatSelectors();
+}
+
+function refreshCustomAlgoStatus() {
+  try {
+    if (window.Android && typeof window.Android.customAlgoStatus === 'function') {
+      const st = JSON.parse(window.Android.customAlgoStatus() || '{}');
+      S.customAlgoLoaded = !!(st && st.loaded);
+      if (S.customAlgoLoaded) S.customAlgoName = st.name || S.customAlgoName;
+      else S.customAlgoName = '';
+    }
+  } catch (e) {}
+  syncCustomAlgoOptions();
+}
+
 function updateWelcome() {
   $$('.mode-seg button').forEach((b) => b.classList.toggle('active', b.dataset.mode === S.mode));
   renderSeatSelectors();
@@ -7950,6 +8312,7 @@ function startGame() {
     }
   }
   saveSettings();
+  $('#gameSelect').classList.remove('show');
   hideWelcome();
   closeAllModals();
   paused = false;
@@ -8166,7 +8529,7 @@ async function pickCustomAlgo() {
   if (!window.Android || typeof window.Android.installCustomAlgo !== 'function') {
     showToast('自定义 C++ 算法不可用：当前环境缺少插件接口', true); return;
   }
-  const file = await pickOpenFile(CAPS.exe ? '.dll' : '*/*');
+  const file = await pickOpenFile('*/*');
   if (!file.ok) { if (file.error !== 'canceled') showToast('读取失败：' + (file.error || ''), true); return; }
   if (!file.b64) { showToast('文件为空或读取失败', true); return; }
   try {
@@ -8176,19 +8539,18 @@ async function pickCustomAlgo() {
     S.customAlgoName = file.name || 'C++ 算法';
     saveSettings();
     const el = $('#customAlgoStatus'); if (el) el.value = `已载入：${S.customAlgoName}`;
+    syncCustomAlgoOptions();
     showToast('C++ 算法已载入');
   } catch (e) { showToast('载入失败：' + e.message, true); }
 }
 
 function fillSettingsForm() {
-  $('#setMode').value = S.mode;
-  $('#setOpponent').value = seatsOpponent(S.seats || legacySeats(S.opponent));
   $('#setDifficulty').value = S.difficulty;
   $('#setAim').checked = !!S.aim;
   $('#setSound').checked = !!S.sound;
   $('#setFreeBallLocal').checked = S.freeBallLocal !== false;
   $('#setSandboxEnabled').value = S.sandboxEnabled === false ? '0' : '1';
-  try { const st = JSON.parse(window.Android && window.Android.customAlgoStatus ? window.Android.customAlgoStatus() : '{}'); if (st.loaded) { S.customAlgoLoaded = true; S.customAlgoName = st.name || S.customAlgoName; } } catch (e) {}
+  refreshCustomAlgoStatus();
   const ca = $('#customAlgoStatus'); if (ca) ca.value = S.customAlgoLoaded ? `已载入：${S.customAlgoName || 'C++ 算法'}` : '未载入';
   populateProviders();
   populateAiProfileSelect();
@@ -8200,7 +8562,7 @@ function fillSettingsForm() {
 }
 
 function syncApiSection() {
-  const isApi = (S.seats || []).some((seat) => seat.type === 'ai') || $('#setOpponent').value === 'api';
+  const isApi = (S.seats || []).some((seat) => seat.type === 'ai');
   const sec = $('.api-section');
   if (sec) sec.style.opacity = isApi ? '1' : '.62';
 }
@@ -8233,49 +8595,25 @@ async function withFormConfig(fn) {
   finally { apiOverride = old; }
 }
 
-async function saveSettingsAndStart() {
+async function saveSettingsAndReturn() {
   saveActiveAiProfile();
   S.seats = readSeatsFromUI();
-  S.mode = $('#setMode').value;
   S.difficulty = $('#setDifficulty').value;
   S.aim = $('#setAim').checked;
   S.sound = $('#setSound').checked;
   S.freeBallLocal = $('#setFreeBallLocal').checked;
   S.sandboxEnabled = $('#setSandboxEnabled').value !== '0';
   if ($('#setTranslateAi') && $('#setTranslateAi').value) S.translateAiId = $('#setTranslateAi').value;
-  const opp = $('#setOpponent').value;
-  if (opp === 'custom' && !S.customAlgoLoaded) { showToast('请先选择并载入 C++ .so', true); return; }
-  if (opp === 'lan') {
-    S.seats = [{ type: 'human', difficulty: S.difficulty, thinkLevel: 'none' }, { type: 'human', difficulty: S.difficulty, thinkLevel: 'none' }];
-    S.opponent = 'lan';
-    saveSettings();
-    updateWelcome();
-    openLanModal('host');
-    return;
+  if (S.seats.some((seat) => seat.type === 'custom') && !S.customAlgoLoaded) {
+    showToast('请先载入 C++ .so', true); return;
   }
-  if (opp !== seatsOpponent(S.seats)) S.seats = legacySeats(opp);
   S.seats = S.seats.map((seat) => seat.type === 'lan' ? { ...seat, type: 'human' } : seat);
   S.opponent = seatsOpponent(S.seats);
   S.difficulty = S.seats[1].difficulty || S.difficulty;
   saveSettings();
   updateWelcome();
-  for (const seat of S.seats) {
-    if (seat.type !== 'ai') continue;
-    const p = getAiProfile(seat.aiId);
-    if (!p || !p.baseUrl || !p.model || !p.apiKey) {
-      S.activeAiId = p ? p.id : (S.aiProfiles[0] || {}).id;
-      showToast('先完整配置 ' + (p ? p.name : 'AI') + ' 的 API', true);
-      fillSettingsForm();
-      switchSettingsTab('api');
-      return;
-    }
-  }
-  if (G && G.net) lanLeave();
-  else if (LAN.hostRunning) lanLeave();
-  hideWelcome();
-  closeAllModals();
-  paused = false;
-  newGame({ mode: S.mode, seats: S.seats });
+  closeModal('settingsModal');
+  showToast('设置已保存');
 }
 
 function returnHome() {
@@ -8285,7 +8623,8 @@ function returnHome() {
   if (LAN.hostRunning || (G && G.net)) lanLeave();
   closeAllModals();
   $('#overModal').classList.remove('show');
-  showWelcome();
+  $('#welcome').classList.remove('show');
+  $('#gameSelect').classList.add('show');
   updateWelcome();
 }
 
@@ -8353,7 +8692,7 @@ function bindEvents() {
   $$('.overlay').forEach((ov) => {
     ov.addEventListener('click', (e) => {
       if (e.target !== ov) return;
-      if (ov.id === 'welcome' || ov.id === 'overModal') return;
+      if (ov.id === 'welcome' || ov.id === 'gameSelect' || ov.id === 'overModal') return;
       closeModal(ov.id);
     });
   });
@@ -8393,7 +8732,16 @@ function bindEvents() {
   $('#aiProfileSelect').addEventListener('change', (e) => switchAiProfile(e.target.value));
   $('#aiProfileAdd').addEventListener('click', addAiProfile);
   $('#aiProfileDel').addEventListener('click', deleteAiProfile);
+  $('#pickBilliards').addEventListener('click', () => { $('#gameSelect').classList.remove('show'); $('#welcome').classList.add('show'); });
+  $('#pickCurling').addEventListener('click', () => { location.href = 'curling.html'; });
+  $('#pickMarbles').addEventListener('click', () => { location.href = 'marbles.html'; });
+  $('#gameSelectSettings').addEventListener('click', () => openSettings());
+  $('#seat0TypeBtn').addEventListener('click', () => openSeatTypePicker(0));
+  $('#seat1TypeBtn').addEventListener('click', () => openSeatTypePicker(1));
   $('#startGame').addEventListener('click', startGame);
+  $('#moreStart').addEventListener('click', startGame);
+  $('#welcomeMore').addEventListener('click', () => { paused = true; $('#billiardMoreModal').classList.add('show'); });
+  $('#welcomeBack').addEventListener('click', () => { closeAllModals(); $('#welcome').classList.remove('show'); $('#gameSelect').classList.add('show'); });
   $('#welcomeLan').addEventListener('click', () => { saveSettings(); openProtocolModal(); });
   $('#welcomeReplay').addEventListener('click', openReplay);
   $('#freeBallBtn').addEventListener('click', () => {
@@ -8407,16 +8755,13 @@ function bindEvents() {
   $('#sandboxBtn').addEventListener('click', enterPlayerSandbox);
   $('#welcomeImport').addEventListener('click', importReplayArchive);
   $('#settingsHome').addEventListener('click', returnHome);
+  $('#menuHome').addEventListener('click', returnHome);
   $('#welcomeSettings').addEventListener('click', openSettings);
 
   // settings
   $('#settingsTabs').addEventListener('click', (e) => {
     const b = e.target.closest('[data-tab]');
     if (b) switchSettingsTab(b.dataset.tab);
-  });
-  $('#setOpponent').addEventListener('change', () => {
-    syncApiSection();
-    if ($('#setOpponent').value === 'api') switchSettingsTab('api');
   });
   $('#setProvider').addEventListener('change', () => {
     const key = $('#setProvider').value;
@@ -8444,7 +8789,7 @@ function bindEvents() {
     withFormConfig(testApiConnection);
   });
   $('#customAlgoPick').addEventListener('click', pickCustomAlgo);
-  $('#saveSettings').addEventListener('click', saveSettingsAndStart);
+  $('#saveSettings').addEventListener('click', saveSettingsAndReturn);
 
   // LAN
   $('#menuLan').addEventListener('click', openProtocolModal);
@@ -8536,18 +8881,20 @@ function boot() {
   populateProviders();
   bindEvents();
   resizeCanvas();
+  refreshCustomAlgoStatus();
   updateWelcome();
   loadReplayArchives();
 
   // preview table behind the welcome card
   newGame({ mode: S.mode, opponent: S.opponent, silent: true, preview: true });
   paused = true;
-  $('#welcome').classList.add('show');
+  $('#gameSelect').classList.add('show');
   updateHUD();
   requestAnimationFrame((t) => { loop._last = t; loop(t); });
 }
 
 window.appBack = function () {
+  if ($('#gameSelect').classList.contains('show')) return true;
   if (REPLAY_ACTIVE) { closeReplay(); return true; }
   const over = $('#overModal').classList.contains('show');
   if (over) {
@@ -8561,7 +8908,7 @@ window.appBack = function () {
     closeModal(top.id);
     return true;
   }
-  if ($('#welcome').classList.contains('show')) return false;
+  if ($('#welcome').classList.contains('show')) { $('#welcome').classList.remove('show'); $('#gameSelect').classList.add('show'); closeAllModals(); return true; }
   if (G && G.phase !== 'over') {
     openModal('menuModal');
     return true;
@@ -8604,43 +8951,5 @@ window.__billiards = {
   adbBridge, openAdbModal, refreshAdbStatus, adbJoin, adbStart,
   get __appVersion() { return APP_VERSION; }, get __netVersion() { return LAN_NET_VERSION; },
 };
-
-// 内置 C++ 算法：让玩家不接 API key 也能和强 AI 打
-//
-// EXE 把对抗赛的三份优胜算法编译成 DLL 打包进来（deepseek / qwen / minimax）。
-// 原生侧提供：
-//   window.Android.builtinAlgoList()       → [{id,label}, ...]
-//   window.Android.builtinAlgoLoad(name)   → {ok,loaded,name,path,error}
-//
-// 这里做两件事：
-//   1) 启动时自动加载默认算法，玩家不需要手动装插件
-//   2) 把「内置算法」加进对手下拉框，选它就能直接玩
-//
-// 注意：本文件由 apply.js 读取后注入 game.js，注入点见 apply.js。
-
-(function () {
-  'use strict';
-  var A = window.Android;
-  if (!A || typeof A.builtinAlgoLoad !== 'function') return;   // 非 EXE 环境
-  if (window.__builtinAlgoReady) return;                        // 幂等
-
-  // 已经装过插件（含用户自选）就不覆盖
-  try {
-    var st = JSON.parse(A.customAlgoStatus() || '{}');
-    if (st && st.loaded) { window.__builtinAlgoReady = true; return; }
-  } catch (e) { }
-
-  // 默认加载 deepseek（三份里综合最强）
-  try {
-    var r = JSON.parse(A.builtinAlgoLoad('deepseek') || '{}');
-    if (r && r.loaded) {
-      window.__builtinAlgoReady = true;
-      window.__builtinAlgoName = r.name || 'DeepSeek V4.1';
-      console.log('[内置算法] 已加载：' + window.__builtinAlgoName);
-    }
-  } catch (e) {
-    console.log('[内置算法] 加载失败：' + e.message);
-  }
-})();
 
 })();

@@ -9,9 +9,9 @@
     <AssemblyName>YiganQingtai</AssemblyName>
     <RootNamespace>Yigan</RootNamespace>
     <ApplicationIcon>app.ico</ApplicationIcon>
-    <Version>1.5.2.3</Version>
-    <FileVersion>1.5.2.3</FileVersion>
-    <AssemblyVersion>1.5.2.3</AssemblyVersion>
+    <Version>2.1.11.1</Version>
+    <FileVersion>2.1.11.1</FileVersion>
+    <AssemblyVersion>2.1.11.1</AssemblyVersion>
     <Product>一杆清�?EXE</Product>
     <Company>DSH</Company>
     <Copyright>DSH</Copyright>
@@ -30,14 +30,10 @@
   </ItemGroup>
 
   <ItemGroup>
-    <EmbeddedResource Include="..\..\web\index.html" Link="Web\index.html" />
-    <EmbeddedResource Include="..\..\web\game.js" Link="Web\game.js" />
-    <EmbeddedResource Include="..\..\web\style.css" Link="Web\style.css" />
-    <EmbeddedResource Include="..\..\web\peerjs.min.js" Link="Web\peerjs.min.js" />
-    <EmbeddedResource Include="..\..\web\icon.png" Link="Web\icon.png" />
-    <EmbeddedResource Include="BuiltinAlgo\deepseek.dll" Link="BuiltinAlgo\deepseek.dll" />
-    <EmbeddedResource Include="BuiltinAlgo\qwen.dll" Link="BuiltinAlgo\qwen.dll" />
-    <EmbeddedResource Include="BuiltinAlgo\minimax.dll" Link="BuiltinAlgo\minimax.dll" />
+    <!-- web 资源全部嵌入。用通配符而不是逐个列举：上游 1.5.4 起多了
+         web/bots/（三个 WASM 模型），2.1.11 又多了 web/avatars/（13 个头像）
+         和冰壶/打弹子两个玩法。写死列表会漏掉，导致功能缺失。 -->
+    <EmbeddedResource Include="..\..\web\**\*" Exclude="..\..\web\**\*.md" LinkBase="Web" />
   </ItemGroup>
 
 </Project>
